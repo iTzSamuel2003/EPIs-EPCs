@@ -36,7 +36,7 @@ type ReturnSignatureModalProps = {
   organization?: ReturnTermOrganization;
   responsibleName?: string | null;
   returnedAt: string;
-  reason: string;
+  reason: string | null;
   notes?: string | null;
   items: ReturnSignatureItem[];
   currentPath: string | null;

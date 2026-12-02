@@ -42,7 +42,7 @@ type Snapshot = {
   employee_admission_date?: string | null;
   employee_termination_date?: string | null;
   date: string;
-  reason: string;
+  reason: string | null;
   notes?: string | null;
   approved_amount?: number;
   recipient_name?: string;
@@ -108,6 +108,7 @@ export function PublicTermSignature({ token }: { token: string }) {
   const [expiresAt, setExpiresAt] = useState("");
   const [signerName, setSignerName] = useState("");
   const [cpf, setCpf] = useState("");
+  const [employeeStatement, setEmployeeStatement] = useState("");
   const [accepted, setAccepted] = useState(false);
   const [hasSignature, setHasSignature] = useState(false);
   const [signatureActive, setSignatureActive] = useState(false);
@@ -241,7 +242,7 @@ export function PublicTermSignature({ token }: { token: string }) {
     try {
       const signatureDataUrl = normalizedSignatureDataUrl(canvasRef.current);
       if (!signatureDataUrl) throw new Error("Não foi possível identificar o traço. Ative o campo e assine novamente.");
-      const result = await signatureRequest({ action: "complete", token, signer_name: signerName, signer_cpf: cpf, signature_data_url: signatureDataUrl, accepted });
+      const result = await signatureRequest({ action: "complete", token, signer_name: signerName, signer_cpf: cpf, signature_data_url: signatureDataUrl, accepted, ...(isDeduction ? { employee_statement: employeeStatement } : {}) });
       if (!result?.success) throw new Error("Não foi possível registrar a assinatura.");
       setSuccess(true);
     } catch (caught) {
@@ -272,7 +273,7 @@ export function PublicTermSignature({ token }: { token: string }) {
                   {snapshot.employee_admission_date && <div><small>Admissão</small><strong>{formatDate(snapshot.employee_admission_date)}</strong></div>}
                   {snapshot.employee_termination_date && <div><small>Desligamento</small><strong>{formatDate(snapshot.employee_termination_date)}</strong></div>}
                   <div><small>{isDelivery ? "Data da entrega" : isDeduction || isWitness ? "Data da ocorrência" : "Data da devolução"}</small><strong>{formatDate(snapshot.date)}</strong></div>
-                  {!isWitness && <div><small>Motivo</small><strong>{reasonLabels[snapshot.reason] || snapshot.reason}</strong></div>}
+                  {!isWitness && snapshot.reason ? <div><small>Motivo</small><strong>{reasonLabels[snapshot.reason] || snapshot.reason}</strong></div> : null}
                   {isWitness && snapshot.outcome && <div><small>Resultado registrado</small><strong>{snapshot.outcome === "employee_refused" ? "Recusa expressa" : snapshot.outcome === "employee_absent" ? "Colaborador ausente" : "Apresentação não concluída"}</strong></div>}
                   {isWitness && snapshot.presentation_channel && <div><small>Como foi apresentado</small><strong>{snapshot.presentation_channel === "digital_link" ? "Link individual" : snapshot.presentation_channel === "printed_term" ? "Termo impresso" : "Presencialmente"}</strong></div>}
                   {isWitness && snapshot.event_recorded_at && <div><small>Registro realizado em</small><strong>{formatDateTime(snapshot.event_recorded_at)}</strong></div>}
@@ -321,6 +322,7 @@ export function PublicTermSignature({ token }: { token: string }) {
                 {snapshot.notes && <p><strong>Justificativa da análise:</strong> {snapshot.notes}</p>}
               </section>}
               <form className="public-term-form" onSubmit={(event) => void submit(event)}>
+                {isDeduction && <label className="public-term-employee-statement">Relato do colaborador (opcional)<textarea value={employeeStatement} onChange={(event) => setEmployeeStatement(event.target.value)} maxLength={2000} rows={4} aria-describedby="employee-statement-help" placeholder="Escreva aqui sua manifestação, se desejar." /><small id="employee-statement-help">Se preenchido, seu relato será incorporado ao termo assinado. Você também pode deixar este campo em branco.</small></label>}
                 <label>Nome completo<input value={signerName} onChange={(event) => setSignerName(event.target.value)} autoComplete="name" required maxLength={160} /></label>
                 <label>{isWitness ? "CPF da testemunha" : "CPF do colaborador"}<input value={cpf} onChange={(event) => setCpf(formatCpf(event.target.value))} inputMode="numeric" autoComplete="off" placeholder="000.000.000-00" required /></label>
                 <div className="public-term-signature-label"><strong>Assinatura</strong><div className="public-term-signature-controls"><button type="button" className={signatureActive ? "is-active" : ""} aria-pressed={signatureActive} onClick={() => setSignatureActive((current) => !current)}>{signatureActive ? "Desativar para rolar" : "Ativar para assinar"}</button><button type="button" onClick={clearSignature} disabled={!hasSignature}><Eraser size={14} aria-hidden="true" /> Limpar</button></div></div>

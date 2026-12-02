@@ -15,6 +15,7 @@ export default function InvitePage() {
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
+  const [confirmationSent, setConfirmationSent] = useState(false);
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
@@ -54,6 +55,7 @@ export default function InvitePage() {
     setSaving(true);
     setError("");
     setSuccess("");
+    setConfirmationSent(false);
     try {
       const supabase = createClient();
       if (mode === "accept") {
@@ -91,7 +93,7 @@ export default function InvitePage() {
           return;
         }
         if (!data.session) {
-          setSuccess("Conta criada. Confirme o e-mail e depois entre aqui para concluir o convite.");
+          setConfirmationSent(true);
           setMode("signin");
           return;
         }
@@ -138,5 +140,46 @@ export default function InvitePage() {
   const isSignin = mode === "signin";
   const isAccept = mode === "accept";
 
-  return <main className="login-shell"><div className="login-brand"><div className="brand-mark" aria-hidden="true"><ShieldCheck size={25} /></div><div><strong>EPIS<span>+</span></strong><small>Gestão inteligente</small></div></div><section className="login-card" aria-labelledby="invite-title"><p className="eyebrow">CONVITE DE ORGANIZAÇÃO</p><h1 id="invite-title">{mode === "loading" ? "Verificando acesso" : isAccept ? "Aceitar convite" : isSignin ? "Entre para aceitar" : "Criar acesso"}</h1><p className="login-subtitle">{isAccept ? "Confirme que esta é a conta de e-mail convidada para vincular seu acesso à organização." : isSignin ? "Use o e-mail que recebeu o convite. O acesso será ativado após a confirmação do endereço." : "Crie sua conta com o mesmo e-mail para o qual o convite foi enviado."}</p>{mode === "loading" ? <p role="status">Verificando sua sessão...</p> : <form onSubmit={submit}>{!isAccept && <>{!isSignin && <label htmlFor="invite-name">Nome completo<input id="invite-name" value={name} onChange={(event) => setName(event.target.value)} required maxLength={200} autoComplete="name" /></label>}<label htmlFor="invite-email">E-mail<input id="invite-email" type="email" value={email} onChange={(event) => setEmail(event.target.value)} required autoComplete="email" /></label><label htmlFor="invite-password">Senha<input id="invite-password" type="password" value={password} onChange={(event) => setPassword(event.target.value)} required minLength={6} autoComplete={isSignup ? "new-password" : "current-password"} /></label></>}{isAccept && <><label htmlFor="accepted-email">Conta autenticada<input id="accepted-email" type="email" value={email} readOnly /></label><label htmlFor="invite-name">Nome completo<input id="invite-name" value={name} onChange={(event) => setName(event.target.value)} required maxLength={200} autoComplete="name" /></label></>}{error && <p className="login-error" role="alert">{error}</p>}{success && <p className="login-success" role="status"><Check size={15} /> {success}</p>}<button className="primary-button login-button" type="submit" disabled={saving}>{saving ? "Processando..." : isAccept ? "Aceitar convite" : isSignin ? "Entrar e aceitar" : "Criar conta"}<ArrowRight size={17} aria-hidden="true" /></button></form>}{isAccept && <button className="text-button" type="button" onClick={switchAccount} disabled={saving}>Trocar de conta</button>}{isSignup && <button className="text-button" type="button" onClick={() => { setMode("signin"); setError(""); setSuccess(""); }}>Já tenho uma conta</button>}{isSignin && <button className="text-button" type="button" onClick={() => { setMode("signup"); setError(""); setSuccess(""); }}>Criar uma conta nova</button>}</section></main>;
+  return (
+    <main className="login-shell">
+      <div className="login-brand">
+        <div className="brand-mark" aria-hidden="true"><ShieldCheck size={25} /></div>
+        <div><strong>EPIS<span>+</span></strong><small>Gestão inteligente</small></div>
+      </div>
+      <section className="login-card" aria-labelledby="invite-title">
+        <p className="eyebrow">CONVITE DE ORGANIZAÇÃO</p>
+        <h1 id="invite-title">{mode === "loading" ? "Verificando acesso" : isAccept ? "Aceitar convite" : isSignin ? "Entre para aceitar" : "Criar acesso"}</h1>
+        <p className="login-subtitle">{isAccept ? "Confirme que esta é a conta de e-mail convidada para vincular seu acesso à organização." : isSignin ? "Use o e-mail que recebeu o convite. O acesso será ativado após a confirmação do endereço." : "Crie sua conta com o mesmo e-mail para o qual o convite foi enviado."}</p>
+        {mode === "loading" ? <p role="status">Verificando sua sessão...</p> : (
+          <form onSubmit={submit}>
+            {!isAccept && <>
+              {!isSignin && <label htmlFor="invite-name">Nome completo<input id="invite-name" value={name} onChange={(event) => setName(event.target.value)} required maxLength={200} autoComplete="name" /></label>}
+              <label htmlFor="invite-email">E-mail<input id="invite-email" type="email" value={email} onChange={(event) => setEmail(event.target.value)} required autoComplete="email" /></label>
+              <label htmlFor="invite-password">Senha<input id="invite-password" type="password" value={password} onChange={(event) => setPassword(event.target.value)} required minLength={6} autoComplete={isSignup ? "new-password" : "current-password"} /></label>
+            </>}
+            {isAccept && <>
+              <label htmlFor="accepted-email">Conta autenticada<input id="accepted-email" type="email" value={email} readOnly /></label>
+              <label htmlFor="invite-name">Nome completo<input id="invite-name" value={name} onChange={(event) => setName(event.target.value)} required maxLength={200} autoComplete="name" /></label>
+            </>}
+            {error && <p className="login-error" role="alert">{error}</p>}
+            {confirmationSent && <div className="login-confirmation-notice" role="status" aria-live="polite">
+              <div className="login-confirmation-title"><Check size={18} aria-hidden="true" /><strong>Cadastro criado — confirme seu e-mail</strong></div>
+              <p>Enviamos uma mensagem de confirmação para <strong>{email.trim()}</strong>.</p>
+              <ol>
+                <li>Abra o e-mail e clique em <strong>Confirmar cadastro</strong>.</li>
+                <li>Depois, volte a esta página e entre com o mesmo e-mail e a senha que acabou de criar.</li>
+                <li>Na sequência, confirme seu nome e toque em <strong>Aceitar convite</strong> para concluir o acesso à organização.</li>
+              </ol>
+              <p className="login-confirmation-hint">Se não encontrar a mensagem, verifique Spam ou Lixo eletrônico.</p>
+            </div>}
+            {success && <p className="login-success" role="status"><Check size={15} /> {success}</p>}
+            <button className="primary-button login-button" type="submit" disabled={saving}>{saving ? "Processando..." : isAccept ? "Aceitar convite" : isSignin ? "Entrar e aceitar" : "Criar conta"}<ArrowRight size={17} aria-hidden="true" /></button>
+          </form>
+        )}
+        {isAccept && <button className="text-button" type="button" onClick={switchAccount} disabled={saving}>Trocar de conta</button>}
+        {isSignup && <button className="text-button" type="button" onClick={() => { setMode("signin"); setError(""); setSuccess(""); setConfirmationSent(false); }}>Já tenho uma conta</button>}
+        {isSignin && <button className="text-button" type="button" onClick={() => { setMode("signup"); setError(""); setSuccess(""); setConfirmationSent(false); }}>Criar uma conta nova</button>}
+      </section>
+    </main>
+  );
 }

@@ -36,7 +36,6 @@ function functionKey(value: string) { return normalize(value).replace(/\s+(vi|v|
 const reasons = [["admission", "Admissão"], ["periodic_change", "Troca periódica"], ["damaged", "Equipamento danificado"], ["lost", "Equipamento perdido"], ["role_change", "Alteração de função"], ["replacement", "Substituição"], ["other", "Outro"]];
 
 export default function DeliveriesPage() {
-  const [recordInEmployeeHistory, setRecordInEmployeeHistory] = useState(false);
   const [variants, setVariants] = useState<MaterialVariant[]>([]); const [testLots, setTestLots] = useState<TestLot[]>([]); const [caCertificates, setCaCertificates] = useState<Record<string, CaCertificate>>({});
   const [employees, setEmployees] = useState<Employee[]>([]); const [materials, setMaterials] = useState<Material[]>([]); const [allMaterials, setAllMaterials] = useState<Material[]>([]); const [templates, setTemplates] = useState<FunctionTemplate[]>([]); const [employeeId, setEmployeeId] = useState(""); const [employeeFunction, setEmployeeFunction] = useState(""); const [employeeQuery, setEmployeeQuery] = useState(""); const [employeeSuggestionsOpen, setEmployeeSuggestionsOpen] = useState(false); const [materialSuggestionsOpen, setMaterialSuggestionsOpen] = useState<number | null>(null); const [reason, setReason] = useState("admission"); const [deliveredAt, setDeliveredAt] = useState(localDateValue()); const [notes, setNotes] = useState(""); const [items, setItems] = useState<DeliveryItem[]>([newDeliveryItem()]); const [photoFiles, setPhotoFiles] = useState<File[]>([]); const [loading, setLoading] = useState(true); const [variantsLoading, setVariantsLoading] = useState(true); const [saving, setSaving] = useState(false); const [error, setError] = useState(""); const [success, setSuccess] = useState(""); const [canRetryLoad, setCanRetryLoad] = useState(true);
   const loadOptionsRequestRef = useRef(0);
@@ -205,12 +204,12 @@ export default function DeliveriesPage() {
   function filteredMaterials(query: string) { const normalizedQuery = normalize(query); return materials.filter((material) => normalize(`${material.name} ${material.internal_code}`).includes(normalizedQuery)).slice(0, 8); }
   function isRubberBoot(material: Material | undefined) { return Boolean(material && normalize(material.name).includes("bota de borracha")); }
   function variantsFor(materialId: string) { return variants.filter((variant) => variant.material_id === materialId && variant.active); }
-  function eligibleLotsFor(materialId: string, variantId: string | null = null) {
+  function eligibleLotsFor(materialId: string, variantId: string | null = null, includeAllVariants = false) {
     const material = materials.find((candidate) => candidate.id === materialId);
     const selectedEmployee = employees.find((employee) => employee.id === employeeId);
     if (!material || !selectedEmployee?.base_id) return [];
     return testLots.filter((lot) => {
-      if (lot.base_id !== selectedEmployee.base_id || lot.material_id !== materialId || lot.variant_id !== variantId || Number(lot.available_quantity) <= 0) return false;
+      if (lot.base_id !== selectedEmployee.base_id || lot.material_id !== materialId || (variantId ? lot.variant_id !== variantId : !includeAllVariants && lot.variant_id !== null) || Number(lot.available_quantity) <= 0) return false;
       if (lot.expires_at && lot.expires_at < deliveredAt) return false;
       if (material.ca_required) {
         const caNumber = lot.ca_number?.trim() ?? "";
@@ -228,7 +227,10 @@ export default function DeliveriesPage() {
       return true;
     });
   }
-  function availableFor(item: DeliveryItem) { return eligibleLotsFor(item.material_id, item.variant_id || null).reduce((sum, lot) => sum + Number(lot.available_quantity), 0); }
+  function availableFor(item: DeliveryItem) {
+    const includeAllVariants = !item.variant_id && variantsFor(item.material_id).length > 0;
+    return eligibleLotsFor(item.material_id, item.variant_id || null, includeAllVariants).reduce((sum, lot) => sum + Number(lot.available_quantity), 0);
+  }
   function availableForVariant(materialId: string, variantId: string) { return eligibleLotsFor(materialId, variantId).reduce((sum, lot) => sum + Number(lot.available_quantity), 0); }
   function selectEmployee(employee: Employee) {
     const employeeChanged = employee.id !== employeeId;
@@ -344,7 +346,7 @@ export default function DeliveriesPage() {
       return;
     }
     if (hasMissingRequiredVariant) {
-      setError("Informe a numeração da bota de borracha.");
+      setError("Selecione a numeração ou variação obrigatória do material.");
       return;
     }
     if (items.some((item) => item.material_id && availableFor(item) <= 0)) {
@@ -377,14 +379,12 @@ export default function DeliveriesPage() {
         return;
       }
       const pendingKey = String(pendingId);
-      if (recordInEmployeeHistory) {
-        const { error: historyFlagError } = await supabase.rpc("enable_pending_delivery_history_entry", { p_pending_delivery_id: pendingKey });
-        if (historyFlagError) {
-          const { error: cancelError } = await supabase.rpc("cancel_pending_delivery", { p_pending_delivery_id: pendingKey });
-          setError(`${friendlyError(historyFlagError, "Não foi possível registrar a ocorrência no histórico.")}${cancelError ? " A ficha ficou pendente e precisa ser cancelada manualmente." : " A ficha foi cancelada e nenhum material foi baixado."}`);
-          if (cancelError) void refreshPendingDeliveries();
-          return;
-        }
+      const { error: historyFlagError } = await supabase.rpc("enable_pending_delivery_history_entry", { p_pending_delivery_id: pendingKey });
+      if (historyFlagError) {
+        const { error: cancelError } = await supabase.rpc("cancel_pending_delivery", { p_pending_delivery_id: pendingKey });
+        setError(`${friendlyError(historyFlagError, "Não foi possível registrar a entrega no histórico.")}${cancelError ? " A ficha ficou pendente e precisa ser cancelada manualmente." : " A ficha foi cancelada e nenhum material foi baixado."}`);
+        if (cancelError) void refreshPendingDeliveries();
+        return;
       }
       if (photoFiles.length) pendingPhotosRef.current.set(pendingKey, photoFiles);
       const link = await generatePendingLink(pendingKey);
@@ -396,7 +396,6 @@ export default function DeliveriesPage() {
       setNotes("");
       setPhotoFiles([]);
       setReason("admission");
-      setRecordInEmployeeHistory(false);
       void refreshPendingDeliveries();
     } catch (unexpectedError) {
       setError(friendlyError(unexpectedError, "Não foi possível preparar a ficha para assinatura."));
@@ -429,31 +428,47 @@ export default function DeliveriesPage() {
         <div className="form-grid three">
           <label className="employee-picker">Funcionário<div className="employee-picker-control"><input value={employeeQuery} onChange={(event) => { setEmployeeQuery(event.target.value); setEmployeeId(""); setEmployeeFunction(""); setEmployeeSuggestionsOpen(true); }} onFocus={() => { if (!employeeId) setEmployeeSuggestionsOpen(true); }} placeholder="Digite nome, matrícula ou setor" required disabled={loading} autoComplete="off" />{employeeSuggestionsOpen && employeeQuery && <div className="employee-suggestions">{filteredEmployees.map((employee) => <button type="button" key={employee.id} onMouseDown={() => selectEmployee(employee)}><strong>{employee.full_name}</strong><small>{employee.registration}{employee.department ? ` · ${employee.department}` : ""}{employee.unit ? ` · ${employee.unit}` : " · Sem base atribuída"}</small></button>)}{!filteredEmployees.length && <span>Nenhum funcionário encontrado.</span>}</div>}</div>{employeeId && <><small className="employee-function-info">Matrícula: {selectedEmployee?.registration || "Não informada"}</small><small className="employee-function-info">Função: {employeeFunction || "Não informada"}</small><small className="employee-function-info">Base: {selectedEmployee?.unit || "Sem base atribuída"}</small></>}</label>
           <label>Data da entrega<input type="date" value={deliveredAt} onChange={(event) => updateDeliveryDate(event.target.value)} required /></label>
-          <label>Motivo<select value={reason} onChange={(event) => { const nextReason = event.target.value; setReason(nextReason); setRecordInEmployeeHistory(["damaged", "lost"].includes(nextReason)); }}>{reasons.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
+          <label>Motivo<select value={reason} onChange={(event) => setReason(event.target.value)}>{reasons.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
         </div>
-        <label className="delivery-history-toggle"><input type="checkbox" checked={recordInEmployeeHistory} onChange={(event) => setRecordInEmployeeHistory(event.target.checked)} /><span><strong>Registrar ocorrência no histórico do colaborador</strong><small>Motivos de material danificado ou perdido já vêm marcados como negativos. Você pode alterar esta opção; o registro só aparece após a assinatura.</small></span></label>
+        <small className="employee-function-info">Toda entrega será incluída automaticamente no histórico do colaborador após a assinatura.</small>
         <div className="delivery-items-header"><div><h3>Equipamentos entregues</h3><p>O sistema aplica FEFO e seleciona somente lotes com documentação válida.</p></div>{selectedTemplate && <button type="button" className="template-load-button" onClick={loadFunctionMaterials}>Carregar materiais da função</button>}<button type="button" className="secondary-button" onClick={() => setItems((current) => [...current, newDeliveryItem()])}><Plus size={15} /> Adicionar item</button></div>
         <div className="delivery-items">{items.map((item, index) => {
           const selectedMaterial = materials.find((material) => material.id === item.material_id);
-          const eligibleLots = eligibleLotsFor(item.material_id, item.variant_id || null).slice().sort((a, b) => (a.expires_at || "9999-12-31").localeCompare(b.expires_at || "9999-12-31") || a.entry_date.localeCompare(b.entry_date));
+          const hasVariants = variantsFor(item.material_id).length > 0;
+          const waitingForVariant = hasVariants && !item.variant_id;
+          const eligibleLots = eligibleLotsFor(item.material_id, item.variant_id || null, waitingForVariant).slice().sort((a, b) => (a.expires_at || "9999-12-31").localeCompare(b.expires_at || "9999-12-31") || a.entry_date.localeCompare(b.entry_date));
           const available = eligibleLots.reduce((sum, lot) => sum + Number(lot.available_quantity), 0);
           const requested = Number(item.quantity) || 0;
           const isTestable = Boolean(selectedMaterial?.test_required);
-          const firstLot = eligibleLots[0];
+          const firstLot = waitingForVariant ? undefined : eligibleLots[0];
           const firstCertificate = firstLot?.ca_number ? caCertificates[firstLot.ca_number] : undefined;
           const caExpiry = firstCertificate?.valid_until || firstLot?.ca_expires_at;
           return <div className="delivery-item-row" key={`${index}-${item.material_id}`}>
             <span className="item-index">{index + 1}</span>
-            <label className="material-picker">Material<div className="material-picker-control"><input value={item.materialQuery} onChange={(event) => { setItems((current) => current.map((currentItem, itemIndex) => itemIndex === index ? { ...currentItem, material_id: "", materialQuery: event.target.value, quantity: "1" } : currentItem)); setMaterialSuggestionsOpen(index); }} onFocus={() => { if (!item.material_id) setMaterialSuggestionsOpen(index); }} placeholder="Digite nome ou código" required disabled={loading} autoComplete="off" />{materialSuggestionsOpen === index && !item.material_id && item.materialQuery && <div className="employee-suggestions">{filteredMaterials(item.materialQuery).map((material) => <button type="button" key={material.id} onMouseDown={() => selectMaterial(index, material)}><strong>{material.name}</strong><small>{material.internal_code || "Código não informado"} · {eligibleLotsFor(material.id).reduce((sum, lot) => sum + Number(lot.available_quantity), 0)} disponíveis com documentação elegível</small></button>)}{!filteredMaterials(item.materialQuery).length && <span>Nenhum material encontrado.</span>}</div>}</div>
-              {item.material_id && <span className={`stock-availability ${available <= requested ? "stock-availability-danger" : "stock-availability-warning"}`}>{available} disponíveis em lotes elegíveis</span>}
-              {item.material_id && available <= 0 && <span className="stock-availability stock-availability-danger">Sem lote elegível. Confira o saldo, o CA e os dados/validade do ensaio no Estoque.</span>}
+            <label className="material-picker">Material
+              <div className="material-picker-control">
+                <input value={item.materialQuery} onChange={(event) => { setItems((current) => current.map((currentItem, itemIndex) => itemIndex === index ? { ...currentItem, material_id: "", materialQuery: event.target.value, quantity: "1" } : currentItem)); setMaterialSuggestionsOpen(index); }} onFocus={() => { if (!item.material_id) setMaterialSuggestionsOpen(index); }} placeholder="Digite nome ou código" required disabled={loading} autoComplete="off" />
+                {materialSuggestionsOpen === index && !item.material_id && item.materialQuery && <div className="employee-suggestions">
+                  {filteredMaterials(item.materialQuery).map((material) => {
+                    const hasMaterialVariants = variantsFor(material.id).length > 0;
+                    const materialAvailable = eligibleLotsFor(material.id, null, hasMaterialVariants).reduce((sum, lot) => sum + Number(lot.available_quantity), 0);
+                    const availabilityLabel = selectedEmployee?.base_id
+                      ? `${materialAvailable} disponíveis nesta base com documentação elegível${hasMaterialVariants ? " (somando tamanhos)" : ""}`
+                      : "Selecione um funcionário para consultar o saldo da base";
+                    return <button type="button" key={material.id} onMouseDown={() => selectMaterial(index, material)}><strong>{material.name}</strong><small>{material.internal_code || "Código não informado"} · {availabilityLabel}</small></button>;
+                  })}
+                  {!filteredMaterials(item.materialQuery).length && <span>Nenhum material encontrado.</span>}
+                </div>}
+              </div>
+              {item.material_id && <span className={`stock-availability ${available <= requested ? "stock-availability-danger" : "stock-availability-warning"}`}>{available} disponíveis {waitingForVariant ? "somando os tamanhos; selecione uma numeração" : "em lotes elegíveis nesta base"}</span>}
+              {item.material_id && available <= 0 && <span className="stock-availability stock-availability-danger">Sem lote elegível nesta base. Confira o saldo, o CA e os dados/validade do ensaio no Estoque.</span>}
               {item.material_id && available > 0 && requested > available && <span className="stock-availability stock-availability-danger">Quantidade solicitada maior que o saldo elegível.</span>}
               {isTestable && <span className="material-test-badge">Material ensaiável — dados do lote</span>}
               {firstLot?.ca_number && <span className="material-compliance-info">CA {firstLot.ca_number}{caExpiry ? ` · validade oficial até ${new Date(`${caExpiry}T00:00:00`).toLocaleDateString("pt-BR")}` : " · validade não confirmada"}</span>}
               {isTestable && firstLot?.test_performed_at && <span className="material-compliance-info">{firstLot.test_number ? `Ensaio ${firstLot.test_number} · ` : "Ensaio em "}{new Date(`${firstLot.test_performed_at}T00:00:00`).toLocaleDateString("pt-BR")} · validade até {firstLot.test_expires_at ? new Date(`${firstLot.test_expires_at}T00:00:00`).toLocaleDateString("pt-BR") : "não informada"}{firstLot.test_report_number ? ` · Laudo ${firstLot.test_report_number}` : ""}</span>}
             </label>
             {variantsFor(item.material_id).length > 0 && <label>{isRubberBoot(selectedMaterial) ? "Número da bota" : "Tamanho"}<select value={item.variant_id} onChange={(event) => updateItem(index, "variant_id", event.target.value)} required><option value="">Selecione o tamanho</option>{variantsFor(item.material_id).map((variant) => { const label = variant.size || variant.name; const variantStock = availableForVariant(item.material_id, variant.id); return <option key={variant.id} value={variant.id} disabled={variantStock <= 0}>{label} · {variantStock} disponíveis</option>; })}</select></label>}
-            <label>Quantidade<input type="number" min={item.material_id && available <= 0 ? undefined : 1} max={item.material_id ? available : undefined} value={item.quantity} onChange={(event) => updateItem(index, "quantity", item.material_id && available > 0 ? String(Math.min(Number(event.target.value) || 1, available)) : event.target.value)} required disabled={Boolean(item.material_id && available <= 0)} /></label>
+            <label>Quantidade<input type="number" min={item.material_id && available <= 0 ? undefined : 1} max={item.material_id ? available : undefined} value={item.quantity} onChange={(event) => updateItem(index, "quantity", item.material_id && available > 0 ? String(Math.min(Number(event.target.value) || 1, available)) : event.target.value)} required disabled={Boolean(item.material_id && (available <= 0 || waitingForVariant))} /></label>
             {!isTestable && <label>Troca prevista (automática)<input type="date" value={item.expected_replacement_at} onChange={(event) => updateItem(index, "expected_replacement_at", event.target.value)} readOnly placeholder="Configure no material" /></label>}
             {items.length > 1 && <button type="button" className="remove-item" aria-label={`Remover item ${index + 1}`} onClick={() => setItems((current) => current.filter((_, itemIndex) => itemIndex !== index))}><Trash2 size={17} /></button>}
           </div>;

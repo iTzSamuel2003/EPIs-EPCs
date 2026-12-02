@@ -16,7 +16,7 @@ type ReturnItem = {
   delivery_item: { variant: { name: string; size: string | null } | null; delivery: { delivered_at: string } | null;
     lot: UnitDetails & { lot_number: string | null } | null; units: UnitDetails[] | null } | null;
 };
-type ReturnData = { returned_at: string; reason: string; return_items: ReturnItem[] };
+type ReturnData = { returned_at: string; reason: string | null; return_items: ReturnItem[] };
 type DeductionSnapshot = {
   type: "deduction"; organization_id: string; organization_name: string; organization_logo_url?: string | null;
   organization_cnpj?: string | null; organization_address?: string | null; organization_phone?: string | null;

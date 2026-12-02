@@ -43,8 +43,8 @@ export default function StockPage() {
   const [caCertificates, setCaCertificates] = useState<Record<string, CaCertificate>>({});
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState("all");
-  const [sortBy, setSortBy] = useState<"name" | "balance">("name");
-  const [ascending, setAscending] = useState(true);
+  const [sortBy, setSortBy] = useState<"name" | "balance">("balance");
+  const [ascending, setAscending] = useState(false);
   const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(true);
   const [showInventorySheet, setShowInventorySheet] = useState(false);

@@ -1,6 +1,7 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "@supabase/supabase-js";
 import { PDFDocument, PDFImage, StandardFonts, rgb } from "pdf-lib";
+import { normalizeOptionalEmployeeStatement } from "../_shared/employee-statement.ts";
 
 const productionOrigin = "https://epis-epcs.vercel.app";
 const allowedOrigins = new Set([productionOrigin, "http://localhost:3000", "http://127.0.0.1:3000"]);
@@ -34,7 +35,7 @@ type Snapshot = {
   employee_admission_date?: string | null;
   employee_termination_date?: string | null;
   date: string;
-  reason: string;
+  reason: string | null;
   notes: string | null;
   case_id?: string;
   approved_amount?: number;
@@ -453,7 +454,7 @@ async function createSignedReturnPdf(snapshot: Snapshot, signatureBytes: Uint8Ar
     ["DATA DA DEVOLUÇÃO", dateLabel(snapshot.date)],
     ["CARGO / FUNÇÃO", snapshot.employee_function || "Não informado"],
     ["SETOR", snapshot.employee_department || "Não informado"],
-    ["MOTIVO", formatReason(snapshot.reason)],
+    ...(snapshot.reason ? [["MOTIVO", formatReason(snapshot.reason)]] : []),
     ...(snapshot.employee_admission_date ? [["DATA DE ADMISSÃO", dateLabel(snapshot.employee_admission_date)]] : []),
     ...(snapshot.employee_termination_date ? [["DATA DE DESLIGAMENTO", dateLabel(snapshot.employee_termination_date)]] : []),
     ["RESPONSÁVEL PELO CONTROLE", snapshot.responsible_name || "Não informado"],
@@ -576,7 +577,7 @@ async function createSignedReturnPdf(snapshot: Snapshot, signatureBytes: Uint8Ar
   return document.save();
 }
 
-async function createSignedDeductionPdf(snapshot: Snapshot, signatureBytes: Uint8Array, signerName: string, signerCpf: string, signedAt: Date, linkId: string) {
+async function createSignedDeductionPdf(snapshot: Snapshot, signatureBytes: Uint8Array, signerName: string, signerCpf: string, signedAt: Date, linkId: string, employeeStatement = "") {
   const document = await PDFDocument.create();
   document.setTitle(`Autorização específica de desconto - ${snapshot.employee_name}`);
   document.setSubject(`Autorização individual assinada por link de uso único. Registro ${linkId}.`);
@@ -743,6 +744,18 @@ async function createSignedDeductionPdf(snapshot: Snapshot, signatureBytes: Uint
       y -= 8.5;
     }
     y -= 4;
+  }
+
+  if (employeeStatement) {
+    const statementLines = wrap(employeeStatement, regular, 6.8, width - 20);
+    const statementHeight = statementLines.length * 8.5 + 40;
+    ensureSpace(statementHeight + 12);
+    page.drawRectangle({ x: margin, y: y - statementHeight, width, height: statementHeight, color: rgb(0.985, 0.985, 0.975), borderColor: border, borderWidth: 0.65 });
+    page.drawRectangle({ x: margin, y: y - statementHeight, width: 3, height: statementHeight, color: gold });
+    page.drawText("RELATO FACULTATIVO DO COLABORADOR", { x: margin + 10, y: y - 14, size: 7.1, font: bold, color: ink });
+    writeWrapped(employeeStatement, margin + 10, y - 27, width - 20, 6.8, regular, 8.5);
+    page.drawText("Texto informado pelo colaborador e incorporado ao documento antes da assinatura.", { x: margin + 10, y: y - 31 - statementLines.length * 8.5, size: 5.4, font: regular, color: muted, maxWidth: width - 20 });
+    y -= statementHeight + 12;
   }
 
   ensureSpace(106);
@@ -923,9 +936,9 @@ async function createSignedWitnessPdf(snapshot: Snapshot, signatureBytes: Uint8A
   return document.save();
 }
 
-async function createSignedPdf(snapshot: Snapshot, signatureBytes: Uint8Array, signerName: string, signerCpf: string, signedAt: Date, linkId: string) {
+async function createSignedPdf(snapshot: Snapshot, signatureBytes: Uint8Array, signerName: string, signerCpf: string, signedAt: Date, linkId: string, employeeStatement = "") {
   if (snapshot.type === "witness") return createSignedWitnessPdf(snapshot, signatureBytes, signerName, signerCpf, signedAt, linkId);
-  if (snapshot.type === "deduction") return createSignedDeductionPdf(snapshot, signatureBytes, signerName, signerCpf, signedAt, linkId);
+  if (snapshot.type === "deduction") return createSignedDeductionPdf(snapshot, signatureBytes, signerName, signerCpf, signedAt, linkId, employeeStatement);
   if (snapshot.pre_delivery_signature) return createPreDeliverySignedPdf(snapshot, signatureBytes, signerName, signerCpf, signedAt, linkId);
   if (snapshot.type === "return") return createSignedReturnPdf(snapshot, signatureBytes, signerName, signerCpf, signedAt, linkId);
   const document = await PDFDocument.create();
@@ -1024,7 +1037,7 @@ async function createSignedPdf(snapshot: Snapshot, signatureBytes: Uint8Array, s
   if (snapshot.employee_department) line(`Setor: ${snapshot.employee_department}`);
   if (snapshot.employee_admission_date) line(`Data de admissão: ${dateLabel(snapshot.employee_admission_date)}`);
   if (snapshot.employee_termination_date) line(`Data de desligamento: ${dateLabel(snapshot.employee_termination_date)}`);
-  line(`Data: ${dateLabel(snapshot.date)}    Motivo: ${formatReason(snapshot.reason)}`);
+  line(`Data: ${dateLabel(snapshot.date)}${snapshot.reason ? `    Motivo: ${formatReason(snapshot.reason)}` : ""}`);
   y -= 8;
   line(snapshot.pre_delivery_signature ? "Materiais recebidos nesta entrega" : snapshot.type === "delivery" ? "Materiais entregues" : "Materiais devolvidos", 11, true, 18);
 
@@ -1210,6 +1223,11 @@ Deno.serve(async (request) => {
   const signerName = typeof body.signer_name === "string" ? body.signer_name.trim().replace(/\s+/g, " ") : "";
   const signerCpf = digits(body.signer_cpf);
   const signatureDataUrl = typeof body.signature_data_url === "string" ? body.signature_data_url : "";
+  const statementResult = normalizeOptionalEmployeeStatement(body.employee_statement, Boolean(link.deduction_case_id));
+  if (!statementResult.ok) {
+    return respond({ error: "O relato do colaborador é permitido somente no termo de desconto e deve ter até 2.000 caracteres." }, 400, origin);
+  }
+  const employeeStatement = statementResult.text;
   if (body.accepted !== true || !signerName || signerName.length > 160 || signerCpf.length !== 11 || signatureDataUrl.length > 700_000) {
     return respond({ error: "Confira o nome, CPF, aceite e assinatura antes de continuar." }, 400, origin);
   }
@@ -1237,7 +1255,7 @@ Deno.serve(async (request) => {
   const pathPrefix = link.refusal_witness_id ? "witness-signature" : "whatsapp-signature";
   const path = `${link.organization_id}/${recordId}/${pathPrefix}-${link.id}-${crypto.randomUUID()}.pdf`;
   let pdfBytes: Uint8Array;
-  try { pdfBytes = await createSignedPdf(snapshot, signatureBytes, String(employee.full_name), signerCpf, signedAt, String(link.id)); }
+  try { pdfBytes = await createSignedPdf(snapshot, signatureBytes, String(employee.full_name), signerCpf, signedAt, String(link.id), employeeStatement); }
   catch (error) {
     console.error("Delivery signature PDF preparation failed", { message: error instanceof Error ? error.message.slice(0, 240) : "unknown PDF generation error" });
     return respond({ error: "Não foi possível preparar o documento. Tente novamente ou solicite um novo link." }, 500, origin);

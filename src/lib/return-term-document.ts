@@ -41,7 +41,7 @@ export type ReturnTermData = {
   responsible_name?: string | null;
   return_id: string;
   returned_at: string;
-  reason: string;
+  reason?: string | null;
   notes?: string | null;
   items: ReturnTermItem[];
   signature_data_url?: string | null;
@@ -222,7 +222,7 @@ export async function createReturnTermDocument(data: ReturnTermData): Promise<js
       ["DATA DA DEVOLUÇÃO", formatDate(data.returned_at)],
       ["CARGO / FUNÇÃO", data.employee.job_title || "Não informado"],
       ["SETOR", data.employee.department || "Não informado"],
-      ["MOTIVO", reasonNames[data.reason] || data.reason],
+      ...(data.reason ? [["MOTIVO", reasonNames[data.reason] || data.reason] as [string, string]] : []),
       ["DATA DE ADMISSÃO", formatDate(data.employee.admission_date)],
     ];
     if (data.employee.termination_date) fields.push(["DATA DE DESLIGAMENTO", formatDate(data.employee.termination_date)]);
