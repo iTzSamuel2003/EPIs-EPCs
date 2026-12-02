@@ -9,7 +9,7 @@ import { FeedbackMessage } from "@/components/feedback-message";
 import { friendlyError } from "@/lib/ui-feedback";
 
 type Form = { name: string; cnpj: string; phone: string; logo_url: string; validity_alert_days: string; replacement_alert_days: string; default_minimum_stock: string };
-type Role = "admin" | "rh" | "tst" | "user";
+type Role = "admin" | "rh" | "tst" | "almoxarife" | "user";
 
 function nonNegativeInteger(value: string, fallback: number) {
   const parsed = Number(value);

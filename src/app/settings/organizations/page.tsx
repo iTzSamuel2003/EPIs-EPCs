@@ -48,7 +48,7 @@ type OrganizationMember = {
   user_id: string;
   full_name: string;
   email: string | null;
-  role: "admin" | "rh" | "tst" | "user";
+  role: "admin" | "rh" | "tst" | "almoxarife" | "user";
 };
 
 type TestAccessRole = "rh" | "tst" | "user";
@@ -130,6 +130,7 @@ const roleLabels: Record<OrganizationMember["role"], string> = {
   admin: "Administrador",
   rh: "RH",
   tst: "TST",
+  almoxarife: "Almoxarife",
   user: "Usuário",
 };
 

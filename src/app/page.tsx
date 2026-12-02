@@ -96,9 +96,9 @@ export default function Home() {
         <div>
           <p className="eyebrow">PAINEL OPERACIONAL</p>
           <h1>{isTestAccess ? "Bom dia" : `Bom dia, ${greetingName}`} <span>👋</span></h1>
-          <p className="subtitle">Acompanhe estoque, movimentações e custos em tempo real.</p>
+          <p className="subtitle">{role === "almoxarife" ? "Acompanhe as entradas e os saldos de materiais nas bases atribuídas." : "Acompanhe estoque, movimentações e custos em tempo real."}</p>
         </div>
-        <Link className="primary-button" href="/deliveries"><ArrowUpRight size={17} /> Nova entrega</Link>
+        <Link className="primary-button" href={role === "almoxarife" ? "/entries" : "/deliveries"}><ArrowUpRight size={17} /> {role === "almoxarife" ? "Nova entrada" : "Nova entrega"}</Link>
       </section>
       {error && <FeedbackMessage onRetry={() => window.location.reload()}>{error}</FeedbackMessage>}
       <section className="metrics-grid">
@@ -120,7 +120,7 @@ export default function Home() {
           <Link className="view-all" href="/validities">Ver todos os alertas <ArrowUpRight size={15} /></Link>
         </div>
         <div className="panel stock-panel">
-          <div className="panel-header"><div><h2>Resumo financeiro</h2><p>Reposição calculada pelo estoque mínimo</p></div><Link className="text-link" href="/costs">Ver custos <ArrowUpRight size={15} /></Link></div>
+          <div className="panel-header"><div><h2>Resumo financeiro</h2><p>Reposição calculada pelo estoque mínimo</p></div>{role !== "almoxarife" && <Link className="text-link" href="/costs">Ver custos <ArrowUpRight size={15} /></Link>}</div>
           <div className="finance-highlight"><strong>{money(forecast)}</strong><span>previsão para recompor materiais abaixo do mínimo</span></div>
           <div className="stock-list">
             {stock.filter((row) => row.quantity > 0 && Number(row.material.minimum_stock) > 0 && row.quantity < Number(row.material.minimum_stock)).slice(0, 4).map((row) => <div className="stock-row" key={row.material.id}><div className="stock-info"><div className="material-icon"><Boxes size={17} /></div><div><strong>{row.material.name}</strong><small>{row.material.internal_code || "Código não informado"}</small></div></div><div className="stock-quantity"><strong>{row.quantity}</strong><small>/ {row.material.minimum_stock} {row.material.unit}</small></div></div>)}
@@ -128,7 +128,7 @@ export default function Home() {
           <Link className="view-all" href="/stock">Ver estoque <ArrowUpRight size={15} /></Link>
         </div>
       </section>
-      <section className="panel recent-deliveries">
+      {role !== "almoxarife" && <section className="panel recent-deliveries">
         <div className="panel-header"><div><h2>Entregas recentes</h2><p>Últimas movimentações registradas</p></div><Link href="/deliveries" className="text-link">Ver todas <ArrowUpRight size={15} /></Link></div>
         <div className="table-wrap">
           <table>
@@ -137,7 +137,7 @@ export default function Home() {
           </table>
           {!deliveries.length && <div className="empty-state"><ClipboardList size={27} /><strong>Nenhuma entrega registrada</strong><span>As próximas entregas aparecerão aqui.</span></div>}
         </div>
-      </section>
+      </section>}
       <footer>EPIS+ Gestão inteligente de equipamentos · Dados atualizados agora</footer>
     </div>
   );

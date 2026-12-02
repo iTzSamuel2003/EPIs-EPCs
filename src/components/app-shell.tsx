@@ -39,7 +39,7 @@ type SearchResult = { id: string; label: string; detail: string | null; href: st
 type CurrentUser = { name: string; role: string; isPlatformAdmin: boolean; platformOnly: boolean; isTestAccess: boolean };
 
 const CurrentUserContext = createContext<CurrentUser>({ name: "Usuário", role: "user", isPlatformAdmin: false, platformOnly: false, isTestAccess: false });
-const roleLabels: Record<string, string> = { admin: "Administrador", rh: "RH", tst: "TST", user: "Usuário", platform_admin: "Administrador da plataforma" };
+const roleLabels: Record<string, string> = { admin: "Administrador", rh: "RH", tst: "TST", almoxarife: "Almoxarife", user: "Usuário", platform_admin: "Administrador da plataforma" };
 
 export function useCurrentUser() {
   return useContext(CurrentUserContext);
@@ -386,11 +386,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       const safeTerm = term.replaceAll("%", "\\%").replaceAll("_", "\\_").replaceAll(",", " ").replaceAll("(", " ").replaceAll(")", " ");
       const pattern = `%${safeTerm}%`;
       try {
+        const employeeLookup = currentUserRole === "almoxarife"
+          ? Promise.resolve({ data: [], error: null })
+          : currentUserRole === "tst"
+            ? supabase.rpc("get_tst_employee_directory", { p_employee_id: null, p_search: query.trim() })
+            : supabase.from("employees").select("id,full_name,registration").or(`full_name.ilike.${pattern},registration.ilike.${pattern}`).limit(5);
         const [materialResponse, employeeResponse] = await Promise.all([
           supabase.from("materials").select("id,name,internal_code").or(`name.ilike.${pattern},internal_code.ilike.${pattern}`).limit(5),
-          currentUserRole === "tst"
-            ? supabase.rpc("get_tst_employee_directory", { p_employee_id: null, p_search: query.trim() })
-            : supabase.from("employees").select("id,full_name,registration").or(`full_name.ilike.${pattern},registration.ilike.${pattern}`).limit(5),
+          employeeLookup,
         ]);
         if (cancelled || searchRequestRef.current !== requestId) return;
         const failedSources = [
@@ -543,7 +546,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <div className="breadcrumb"><span>Visão geral</span><span>/</span><strong>{pathname === "/" ? "Dashboard" : menu.find((item) => item[2] === pathname || (item[2] !== "/" && pathname.startsWith(`${item[2]}/`)))?.[0] ?? "EPIS+"}</strong></div>
             <div className="top-actions">
               <div className="global-search">
-                <div className="search"><Search size={18} aria-hidden="true" /><input value={query} onChange={(event) => setQuery(event.target.value)} onKeyDown={handleSearchKeyDown} placeholder="Buscar materiais, funcionários..." aria-label="Buscar materiais ou funcionários" aria-controls="global-search-results" aria-expanded={query.trim().length >= 2} aria-haspopup="listbox" role="combobox" aria-autocomplete="list" aria-activedescendant={selectedSearchIndex >= 0 ? `search-result-${results[selectedSearchIndex]?.id}` : undefined} /></div>
+                <div className="search"><Search size={18} aria-hidden="true" /><input value={query} onChange={(event) => setQuery(event.target.value)} onKeyDown={handleSearchKeyDown} placeholder={currentUserRole === "almoxarife" ? "Buscar materiais..." : "Buscar materiais, funcionários..."} aria-label={currentUserRole === "almoxarife" ? "Buscar materiais" : "Buscar materiais ou funcionários"} aria-controls="global-search-results" aria-expanded={query.trim().length >= 2} aria-haspopup="listbox" role="combobox" aria-autocomplete="list" aria-activedescendant={selectedSearchIndex >= 0 ? `search-result-${results[selectedSearchIndex]?.id}` : undefined} /></div>
                 {query.trim().length >= 2 && <div className="search-results" id="global-search-results" role="listbox" aria-label="Sugestões de busca">{searchError ? <span className="search-empty" role="alert">{searchError}</span> : results.length ? results.map((item, index) => <Link id={`search-result-${item.id}`} href={item.href} key={`${item.kind}-${item.id}`} className={selectedSearchIndex === index ? "search-result-active" : ""} onMouseEnter={() => setSelectedSearchIndex(index)} onClick={closeSearch} role="option" aria-selected={selectedSearchIndex === index}><strong>{item.label}</strong><span>{item.kind} · {item.detail || "Sem detalhe"}</span></Link>) : <span className="search-empty" role="status">Nenhum resultado encontrado.</span>}</div>}
               </div>
               <Link className="icon-button notification" href="/validities" aria-label="Ver alertas de validade"><Bell size={19} aria-hidden="true" /><i /></Link>

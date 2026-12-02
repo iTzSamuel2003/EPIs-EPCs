@@ -8,13 +8,13 @@ import { getCurrentOrganizationProfile } from "@/lib/organization-context";
 import { FeedbackMessage } from "@/components/feedback-message";
 import { PAGE_PERMISSIONS, rolePageDefaults } from "@/lib/access-control";
 
-type Role = "admin" | "rh" | "tst" | "user";
+type Role = "admin" | "rh" | "tst" | "almoxarife" | "user";
 type ManagedRole = Exclude<Role, "admin">;
 type Member = { id: string; full_name: string; role: Role; customPaths: string[] | null };
 type RoleAccess = Record<ManagedRole, string[]>;
-const roles: ManagedRole[] = ["rh", "tst", "user"];
-const roleLabel: Record<Role, string> = { admin: "Administrador", rh: "RH", tst: "TST", user: "Usuário" };
-const roleDescription: Record<ManagedRole, string> = { rh: "Rotinas de pessoal, entregas e acompanhamento dos colaboradores.", tst: "Materiais, estoque, ensaios e rotinas de segurança.", user: "Acesso básico ao painel e à central de ajuda." };
+const roles: ManagedRole[] = ["rh", "tst", "almoxarife", "user"];
+const roleLabel: Record<Role, string> = { admin: "Administrador", rh: "RH", tst: "TST", almoxarife: "Almoxarife", user: "Usuário" };
+const roleDescription: Record<ManagedRole, string> = { rh: "Rotinas de pessoal, entregas e acompanhamento dos colaboradores.", tst: "Materiais, estoque, ensaios e rotinas de segurança.", almoxarife: "Entradas, materiais, estoque e movimentações nas bases atribuídas.", user: "Acesso básico ao painel e à central de ajuda." };
 const pageGroups = [
   { label: "Visão geral", paths: ["/"] },
   { label: "Cadastros", paths: ["/bases", "/materials", "/employees", "/teams", "/units", "/variants", "/function-templates"] },
@@ -24,7 +24,7 @@ const pageGroups = [
   { label: "Gestão e suporte", paths: ["/costs", "/reports", "/movements", "/audit", "/settings", "/help"] },
 ];
 const pageLabel = new Map<string, string>(PAGE_PERMISSIONS.map(([path, label]) => [path, label]));
-const emptyRoleAccess = (): RoleAccess => ({ rh: [...rolePageDefaults.rh], tst: [...rolePageDefaults.tst], user: [...rolePageDefaults.user] });
+const emptyRoleAccess = (): RoleAccess => ({ rh: [...rolePageDefaults.rh], tst: [...rolePageDefaults.tst], almoxarife: [...rolePageDefaults.almoxarife], user: [...rolePageDefaults.user] });
 
 export default function UsersSettingsPage() {
   const [members, setMembers] = useState<Member[]>([]);

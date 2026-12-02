@@ -59,7 +59,7 @@ export default function BasesPage() {
       setProfiles((profileRows ?? []) as Profile[]);
       setBaseAccess((accessRows ?? []) as BaseAccess[]);
       setBulkBaseId((current) => current || "unselected");
-      setSelectedProfileId((current) => current || profileRows?.find((profile) => profile.role === "tst")?.id || "");
+      setSelectedProfileId((current) => current || profileRows?.find((profile) => profile.role === "tst" || profile.role === "almoxarife")?.id || "");
     } catch (caught) {
       setError(friendlyError(caught, "Não foi possível carregar as bases e atribuições."));
     } finally {
@@ -70,7 +70,7 @@ export default function BasesPage() {
   useEffect(() => { void load(); }, []);
   useEffect(() => {
     const profile = profiles.find((item) => item.id === selectedProfileId);
-    setSelectedProfileBases(profile?.role === "tst"
+    setSelectedProfileBases(profile && (profile.role === "tst" || profile.role === "almoxarife")
       ? baseAccess.filter((access) => access.profile_id === profile.id).map((access) => access.base_id)
       : []);
   }, [baseAccess, profiles, selectedProfileId]);
@@ -164,9 +164,9 @@ export default function BasesPage() {
       </section>
 
       <section className="panel module-table-card">
-        <div className="panel-header"><div><h2>Acesso dos usuários TST</h2><p>Administração e RH veem todas as bases. Vincule cada TST às bases em que pode operar.</p></div></div>
-        <div className="form-grid two base-access-editor"><label>Usuário<select value={selectedProfileId} onChange={(event) => setSelectedProfileId(event.target.value)}><option value="">Selecione um usuário</option>{profiles.filter((profile) => profile.role === "tst").map((profile) => <option key={profile.id} value={profile.id}>{profile.full_name}</option>)}</select></label><div className="base-access-options"><span>Bases autorizadas</span>{bases.filter((base) => base.is_active).map((base) => <label className="base-check-label" key={base.id}><input type="checkbox" checked={selectedProfileBases.includes(base.id)} onChange={() => toggleProfileBase(base.id)} disabled={selectedProfile?.role !== "tst"} />{base.name}</label>)}<button className="primary-button" type="button" disabled={!selectedProfileId || selectedProfile?.role !== "tst" || savingProfile} onClick={() => void saveProfileAccess()}>{savingProfile ? "Salvando…" : "Salvar acessos"}<Check size={16} /></button></div></div>
-        {!profiles.some((profile) => profile.role === "tst") && <p className="empty-state">Não há usuários TST da organização para vincular a uma base.</p>}
+        <div className="panel-header"><div><h2>Acesso dos usuários TST e Almoxarife</h2><p>Administração e RH veem todas as bases. Vincule cada TST ou Almoxarife às bases em que pode operar.</p></div></div>
+        <div className="form-grid two base-access-editor"><label>Usuário<select value={selectedProfileId} onChange={(event) => setSelectedProfileId(event.target.value)}><option value="">Selecione um usuário</option>{profiles.filter((profile) => profile.role === "tst" || profile.role === "almoxarife").map((profile) => <option key={profile.id} value={profile.id}>{profile.full_name} · {profile.role === "almoxarife" ? "Almoxarife" : "TST"}</option>)}</select></label><div className="base-access-options"><span>Bases autorizadas</span>{bases.filter((base) => base.is_active).map((base) => <label className="base-check-label" key={base.id}><input type="checkbox" checked={selectedProfileBases.includes(base.id)} onChange={() => toggleProfileBase(base.id)} disabled={selectedProfile?.role !== "tst" && selectedProfile?.role !== "almoxarife"} />{base.name}</label>)}<button className="primary-button" type="button" disabled={!selectedProfileId || (selectedProfile?.role !== "tst" && selectedProfile?.role !== "almoxarife") || savingProfile} onClick={() => void saveProfileAccess()}>{savingProfile ? "Salvando…" : "Salvar acessos"}<Check size={16} /></button></div></div>
+        {!profiles.some((profile) => profile.role === "tst" || profile.role === "almoxarife") && <p className="empty-state">Não há usuários TST ou Almoxarife da organização para vincular a uma base.</p>}
       </section>
     </>}
   </main>;
