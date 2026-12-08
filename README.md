@@ -39,4 +39,4 @@ O convite inicial do administrador é enviado pelo servidor usando a API do Rese
 
 ## Pendências técnicas
 
-- [ ] Revisar os 7 alertas moderados de `npm audit` em dependências de desenvolvimento (cadeia do `@typescript-eslint`/`minimatch`), identificados em 13/11/2026. `npm audit --omit=dev` não reportou vulnerabilidades de produção. Não houve atualização automática de dependências.
+- [x] Corrigir os avisos de dependências identificados em 13/11/2026 e os alertas novos de `npm audit`; em 08/12/2026, `npm audit` e `npm audit --omit=dev` retornaram 0 vulnerabilidades.

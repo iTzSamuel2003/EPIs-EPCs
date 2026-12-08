@@ -1,4 +1,6 @@
 import Image from "next/image";
+import type { CSSProperties } from "react";
+import { resolveOrganizationFichaPalette } from "@/lib/organization-ficha-palette.mjs";
 
 export type DeliveryTermSnapshot = {
   type: "delivery";
@@ -68,9 +70,10 @@ function organizationFooter(snapshot: DeliveryTermSnapshot) {
 
 export function DeliveryTermPrintSheet({ snapshot }: { snapshot: DeliveryTermSnapshot }) {
   const footer = organizationFooter(snapshot);
+  const palette = resolveOrganizationFichaPalette(snapshot.organization_name);
 
   return (
-    <section className="pending-delivery-print" aria-label="Ficha de EPI para assinatura">
+    <section className="pending-delivery-print" data-ficha-tema={palette.key} style={palette.cssVariables as CSSProperties} aria-label="Ficha de EPI para assinatura">
       <header className="pending-print-header">
         <div className="pending-print-heading">
           <strong>{snapshot.organization_name}</strong>
