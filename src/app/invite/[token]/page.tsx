@@ -25,7 +25,6 @@ export default function InvitePage() {
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
-  const [confirmationSent, setConfirmationSent] = useState(false);
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
@@ -74,7 +73,6 @@ export default function InvitePage() {
     setSaving(true);
     setError("");
     setSuccess("");
-    setConfirmationSent(false);
     try {
       const supabase = createClient();
       if (mode === "accept") {
@@ -93,6 +91,10 @@ export default function InvitePage() {
       }
 
       const normalizedEmail = email.trim().toLowerCase();
+      if (invitationEmail && normalizedEmail !== invitationEmail.trim().toLowerCase()) {
+        setError("Use o endereço de e-mail para o qual este convite foi enviado.");
+        return;
+      }
       if (mode === "signup") {
         if (!name.trim()) {
           setError("Informe seu nome completo para criar a conta.");
@@ -102,27 +104,56 @@ export default function InvitePage() {
           setError("A senha deve ter pelo menos 6 caracteres.");
           return;
         }
-        const { data, error: signUpError } = await supabase.auth.signUp({
-          email: normalizedEmail,
-          password,
-          options: { data: { full_name: name.trim() } },
+        if (!invitationEmail) {
+          setError("Este convite não está válido. Solicite um novo convite ao administrador.");
+          return;
+        }
+        const response = await fetch("/api/organization-invitations/complete-signup", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ token, full_name: name.trim(), password }),
         });
-        if (signUpError) {
-          setError(signUpError.message);
+        let completionData: { code?: string; email?: string; error?: string } = {};
+        try {
+          completionData = await response.json() as typeof completionData;
+        } catch {
+          completionData = {};
+        }
+        if (!response.ok) {
+          if (response.status === 409 && completionData.code === "account_exists") {
+            setMode("signin");
+          }
+          setError(completionData.error || "Não foi possível criar o acesso. Tente novamente.");
           return;
         }
-        if (!data.session) {
-          setConfirmationSent(true);
+
+        const accountEmail = typeof completionData.email === "string"
+          ? completionData.email.trim().toLowerCase()
+          : "";
+        if (!accountEmail) {
+          setError("Não foi possível concluir o cadastro. Atualize a página e tente novamente.");
+          return;
+        }
+        const { data: signInData, error: signInError } = await supabase.auth.signInWithPassword({
+          email: accountEmail,
+          password,
+        });
+        if (signInError || !signInData.session) {
+          setEmail(accountEmail);
           setMode("signin");
+          setError("A conta foi criada. Entre com o e-mail e a senha que acabou de definir.");
           return;
         }
+        setEmail(accountEmail);
+        setPassword("");
+        setMode("accept");
         await acceptInvitation(name);
         return;
       }
 
       const { error: signInError } = await supabase.auth.signInWithPassword({ email: normalizedEmail, password });
       if (signInError) {
-        setError("Não foi possível entrar. Confira o e-mail e a senha e confirme o e-mail da conta.");
+        setError("Não foi possível entrar. Confira o e-mail e a senha ou crie uma conta para este convite.");
         return;
       }
       const { data } = await supabase.auth.getUser();
@@ -172,7 +203,7 @@ export default function InvitePage() {
       <section className="login-card" aria-labelledby="invite-title">
         <p className="eyebrow">CONVITE DE ORGANIZAÇÃO</p>
         <h1 id="invite-title">{mode === "loading" ? "Verificando acesso" : isAccept ? "Aceitar convite" : isSignin ? "Entre para aceitar" : "Criar acesso"}</h1>
-        <p className="login-subtitle">{isAccept ? "Confirme que esta é a conta de e-mail convidada para vincular seu acesso à organização." : isSignin ? "Use o e-mail que recebeu o convite. O acesso será ativado após a confirmação do endereço." : "Crie sua conta com o mesmo e-mail para o qual o convite foi enviado."}</p>
+        <p className="login-subtitle">{isAccept ? "Confirme que esta é a conta de e-mail convidada para vincular seu acesso à organização." : isSignin ? "Use o e-mail que recebeu o convite para entrar e concluir o acesso à organização." : "Crie seu acesso com o e-mail convidado. Ao concluir, você entrará na organização."}</p>
         {mode === "loading" ? <p role="status">Verificando sua sessão...</p> : (
           <form onSubmit={submit}>
             {!isAccept && <>
@@ -185,23 +216,13 @@ export default function InvitePage() {
               <label htmlFor="invite-name">Nome completo<input id="invite-name" value={name} onChange={(event) => setName(event.target.value)} required maxLength={200} autoComplete="name" /></label>
             </>}
             {error && <p className="login-error" role="alert">{error}</p>}
-            {confirmationSent && <div className="login-confirmation-notice" role="status" aria-live="polite">
-              <div className="login-confirmation-title"><Check size={18} aria-hidden="true" /><strong>Cadastro criado — confirme seu e-mail</strong></div>
-              <p>Enviamos uma mensagem de confirmação para <strong>{email.trim()}</strong>.</p>
-              <ol>
-                <li>Abra o e-mail e clique em <strong>Confirmar cadastro</strong>.</li>
-                <li>Depois, volte a esta página e entre com o mesmo e-mail e a senha que acabou de criar.</li>
-                <li>Na sequência, confirme seu nome e toque em <strong>Aceitar convite</strong> para concluir o acesso à organização.</li>
-              </ol>
-              <p className="login-confirmation-hint">Se não encontrar a mensagem, verifique Spam ou Lixo eletrônico.</p>
-            </div>}
             {success && <p className="login-success" role="status"><Check size={15} /> {success}</p>}
-            <button className="primary-button login-button" type="submit" disabled={saving}>{saving ? "Processando..." : isAccept ? "Aceitar convite" : isSignin ? "Entrar e aceitar" : "Criar conta"}<ArrowRight size={17} aria-hidden="true" /></button>
+            <button className="primary-button login-button" type="submit" disabled={saving}>{saving ? "Processando..." : isAccept ? "Aceitar convite" : isSignin ? "Entrar e aceitar" : "Criar conta e aceitar"}<ArrowRight size={17} aria-hidden="true" /></button>
           </form>
         )}
         {isAccept && <button className="text-button" type="button" onClick={switchAccount} disabled={saving}>Trocar de conta</button>}
-        {isSignup && <button className="text-button" type="button" onClick={() => { setMode("signin"); setError(""); setSuccess(""); setConfirmationSent(false); }}>Já tenho uma conta</button>}
-        {isSignin && <button className="text-button" type="button" onClick={() => { setMode("signup"); setError(""); setSuccess(""); setConfirmationSent(false); }}>Criar uma conta nova</button>}
+        {isSignup && <button className="text-button" type="button" onClick={() => { setMode("signin"); setError(""); setSuccess(""); }}>Já tenho uma conta</button>}
+        {isSignin && <button className="text-button" type="button" onClick={() => { setMode("signup"); setError(""); setSuccess(""); }}>Criar uma conta nova</button>}
       </section>
     </main>
   );

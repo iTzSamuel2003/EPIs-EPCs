@@ -52,7 +52,9 @@ export async function POST(request: Request) {
   const appBaseUrl = getAppBaseUrl();
   const resendApiKey = process.env.RESEND_API_KEY?.trim();
   const resendFrom = process.env.RESEND_FROM_EMAIL?.trim();
-  if (!appBaseUrl || !resendApiKey || !resendFrom) {
+  const supabaseAdminKey = process.env.SUPABASE_SECRET_KEY?.trim()
+    || process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();
+  if (!appBaseUrl || !resendApiKey || !resendFrom || !supabaseAdminKey) {
     return Response.json({ error: "O envio de convites ainda não está configurado." }, { status: 503 });
   }
 
