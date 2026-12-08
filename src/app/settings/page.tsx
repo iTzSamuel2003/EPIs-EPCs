@@ -1,6 +1,7 @@
 "use client";
 
 import { FormEvent, useEffect, useState } from "react";
+import Image from "next/image";
 import Link from "next/link";
 import { Building2, QrCode, Save, Settings, UserRound, Users } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
@@ -191,7 +192,7 @@ export default function SettingsPage() {
             <label>CNPJ<input value={form.cnpj} onChange={(event) => setForm({ ...form, cnpj: event.target.value })} inputMode="numeric" autoComplete="off" /></label>
             <label>Telefone<input value={form.phone} onChange={(event) => setForm({ ...form, phone: event.target.value })} type="tel" autoComplete="tel" /></label>
             <label>Logo da organização (URL)<input value={form.logo_url} onChange={(event) => setForm({ ...form, logo_url: event.target.value })} type="url" placeholder="https://..." /></label>
-            <label>Enviar logo<input type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml" onChange={(event) => void uploadLogo(event.target.files?.[0] ?? null)} disabled={uploadingLogo} />{form.logo_url && <img className="organization-logo-preview" src={form.logo_url} alt="Logo da organização" />}</label>
+            <label>Enviar logo<input type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml" onChange={(event) => void uploadLogo(event.target.files?.[0] ?? null)} disabled={uploadingLogo} />{form.logo_url && <Image className="organization-logo-preview" src={form.logo_url} alt="Logo da organização" width={56} height={56} sizes="56px" unoptimized />}</label>
           </div>
           <div className="form-section-title"><h2 id="alert-settings-title">Parâmetros de alerta</h2><p>O Dashboard usará estes limites para destacar riscos.</p></div>
           <div className="form-grid three" aria-labelledby="alert-settings-title">

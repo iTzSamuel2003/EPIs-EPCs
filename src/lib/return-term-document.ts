@@ -1,4 +1,5 @@
 import type { jsPDF } from "jspdf";
+import { resolveOrganizationFichaPalette } from "./organization-ficha-palette.mjs";
 
 export type ReturnTermOrganization = {
   name: string;
@@ -49,12 +50,6 @@ export type ReturnTermData = {
   signed_name?: string | null;
   signed_cpf?: string | null;
 };
-
-const ink: [number, number, number] = [36, 52, 82];
-const muted: [number, number, number] = [89, 101, 121];
-const gold: [number, number, number] = [210, 204, 0];
-const paleGold: [number, number, number] = [255, 253, 240];
-const border: [number, number, number] = [157, 162, 165];
 
 const incidentNames: Record<string, string> = {
   normal: "Devolução normal",
@@ -154,6 +149,13 @@ export async function createReturnTermDocument(data: ReturnTermData): Promise<js
   const pageHeight = doc.internal.pageSize.getHeight();
   const margin = 14;
   const contentWidth = pageWidth - margin * 2;
+  const palette = resolveOrganizationFichaPalette(data.organization.name);
+  const ink = palette.ink.rgb;
+  const muted = palette.muted.rgb;
+  const accent = palette.accent.rgb;
+  const surface = palette.surface.rgb;
+  const table = palette.table.rgb;
+  const border = palette.border.rgb;
   const hasIncident = data.items.some((item) => item.incident_type && item.incident_type !== "normal");
   const logo = await loadLogoDataUrl(data.organization.logo_url);
   const isDsx = data.organization.name.toLocaleUpperCase("pt-BR").includes("DSX");
@@ -165,9 +167,9 @@ export async function createReturnTermDocument(data: ReturnTermData): Promise<js
   function header() {
     doc.setFillColor(255, 255, 255);
     doc.rect(0, 0, pageWidth, 32, "F");
-    doc.setFillColor(...paleGold);
+    doc.setFillColor(...surface);
     doc.triangle(pageWidth * 0.62, 0, pageWidth, 0, pageWidth, 30, "F");
-    doc.setFillColor(...gold);
+    doc.setFillColor(...accent);
     doc.rect(0, 31, pageWidth, 2.2, "F");
 
     doc.setTextColor(...ink);
@@ -177,6 +179,7 @@ export async function createReturnTermDocument(data: ReturnTermData): Promise<js
       maxWidth: contentWidth - (logo ? 48 : 0),
     });
     doc.setFontSize(12.5);
+    doc.setTextColor(...palette.secondary.rgb);
     doc.text("TERMO DE DEVOLUÇÃO DE EPI / EPC", margin, 19, {
       maxWidth: contentWidth - (logo ? 48 : 0),
     });
@@ -237,7 +240,7 @@ export async function createReturnTermDocument(data: ReturnTermData): Promise<js
       });
       y += rowHeight + 1;
     }
-    doc.setDrawColor(204, 209, 216);
+    doc.setDrawColor(...border);
     doc.line(margin, y, pageWidth - margin, y);
     y += 6;
   }
@@ -261,7 +264,7 @@ export async function createReturnTermDocument(data: ReturnTermData): Promise<js
   const tableWidths = [19, 51, 20, 43, contentWidth - 133];
   const tableHeaders = ["DATA", "DESCRIÇÃO DO EQUIPAMENTO", "QUANT. / TAM.", "Nº CA / ENSAIO", "CONDIÇÃO / OCORRÊNCIA"];
   function drawTableHeader() {
-    doc.setFillColor(242, 239, 202);
+    doc.setFillColor(...table);
     doc.setDrawColor(...border);
     doc.rect(margin, y, contentWidth, 8, "FD");
     doc.setFont("helvetica", "bold");
@@ -285,10 +288,10 @@ export async function createReturnTermDocument(data: ReturnTermData): Promise<js
   const declarationLines = doc.splitTextToSize(declaration, contentWidth - 9);
   const declarationHeight = declarationLines.length * 3.35 + 13;
   ensureSpace(declarationHeight + 7);
-  doc.setFillColor(250, 250, 250);
+  doc.setFillColor(...surface);
   doc.setDrawColor(...border);
   doc.roundedRect(margin, y, contentWidth, declarationHeight, 0.5, 0.5, "FD");
-  doc.setFillColor(...gold);
+  doc.setFillColor(...accent);
   doc.rect(margin, y, 1.4, declarationHeight, "F");
   doc.setFont("helvetica", "bold");
   doc.setFontSize(7.4);
@@ -296,7 +299,7 @@ export async function createReturnTermDocument(data: ReturnTermData): Promise<js
   doc.text(hasIncident ? "DECLARAÇÃO DE CIÊNCIA DA OCORRÊNCIA" : "DECLARAÇÃO DE DEVOLUÇÃO E RESPONSABILIDADE", margin + 4, y + 5);
   doc.setFont("helvetica", "normal");
   doc.setFontSize(7.1);
-  doc.setTextColor(55, 66, 84);
+  doc.setTextColor(...ink);
   doc.text(declarationLines, margin + 4, y + 9, { lineHeightFactor: 1.22 });
   y += declarationHeight + 4;
 
@@ -401,7 +404,7 @@ export async function createReturnTermDocument(data: ReturnTermData): Promise<js
   for (let pageNumber = 1; pageNumber <= doc.getNumberOfPages(); pageNumber += 1) {
     doc.setPage(pageNumber);
     const footerLineY = pageHeight - 15;
-    doc.setDrawColor(...gold);
+    doc.setDrawColor(...accent);
     doc.setLineWidth(1.1);
     doc.line(margin, footerLineY, pageWidth - margin, footerLineY);
     doc.setLineWidth(0.2);

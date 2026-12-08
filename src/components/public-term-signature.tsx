@@ -1,7 +1,9 @@
 "use client";
 
 import { FormEvent, PointerEvent, useEffect, useRef, useState } from "react";
+import type { CSSProperties } from "react";
 import { Check, Eraser, LoaderCircle, ShieldCheck, X } from "lucide-react";
+import { resolveOrganizationFichaPalette } from "@/lib/organization-ficha-palette.mjs";
 
 type SnapshotItem = {
   material: string;
@@ -121,6 +123,7 @@ export function PublicTermSignature({ token }: { token: string }) {
   const isWitness = snapshot?.type === "witness";
   const isPreDelivery = snapshot?.pre_delivery_signature === true;
   const hasReturnIncident = !isDelivery && !isDeduction && !isWitness && Boolean(snapshot?.items.some((item) => item.incident_type && item.incident_type !== "normal"));
+  const palette = resolveOrganizationFichaPalette(snapshot?.organization_name);
 
   useEffect(() => {
     let active = true;
@@ -194,7 +197,7 @@ export function PublicTermSignature({ token }: { token: string }) {
     if (!canvas || !context || !position) return;
     drawingRef.current = true;
     canvas.setPointerCapture(event.pointerId);
-    context.strokeStyle = "#243452";
+    context.strokeStyle = palette.ink.hex;
     context.lineWidth = 3;
     context.lineCap = "round";
     context.lineJoin = "round";
@@ -253,7 +256,7 @@ export function PublicTermSignature({ token }: { token: string }) {
     }
   }
 
-  return <main className="public-term-signature-page">
+  return <main className="public-term-signature-page" data-ficha-tema={palette.key} style={palette.cssVariables as CSSProperties}>
     <section className="public-term-card">
       <div className={`public-term-brand${snapshot?.organization_logo_url ? " public-term-brand-organization" : ""}`}>{snapshot?.organization_logo_url ? <div className="public-term-org-logo" role="img" aria-label={`Logo de ${snapshot.organization_name}`} style={{ backgroundImage: `url(${JSON.stringify(snapshot.organization_logo_url)})` }} /> : <span><ShieldCheck size={22} aria-hidden="true" /></span>}<strong>{snapshot?.organization_name || <>EPIS<span>+</span></>}</strong><small>{isWitness ? "Declaração de testemunha" : isDeduction ? "Autorização específica de desconto" : isPreDelivery ? "Recibo de entrega de EPI/EPC" : "Registro de movimentação de EPI/EPC"}</small></div>
       {loading ? <div className="module-loading" role="status"><LoaderCircle className="spin" size={22} aria-hidden="true" /> Validando link de uso único...</div>

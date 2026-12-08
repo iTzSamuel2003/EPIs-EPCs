@@ -2,6 +2,7 @@ import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "@supabase/supabase-js";
 import { PDFDocument, PDFImage, StandardFonts, rgb } from "pdf-lib";
 import { normalizeOptionalEmployeeStatement } from "../_shared/employee-statement.ts";
+import { resolveOrganizationFichaPalette } from "../../../src/lib/organization-ficha-palette.mjs";
 
 const productionOrigin = "https://epis-epcs.vercel.app";
 const allowedOrigins = new Set([productionOrigin, "http://localhost:3000", "http://127.0.0.1:3000"]);
@@ -130,6 +131,23 @@ function renderText(value: unknown) {
   return String(value ?? "").replace(/[\r\n]+/g, " ").replace(/\s+/g, " ").trim();
 }
 
+function pdfColor([red, green, blue]: [number, number, number]) {
+  return rgb(red / 255, green / 255, blue / 255);
+}
+
+function pdfPalette(organizationName: string) {
+  const palette = resolveOrganizationFichaPalette(organizationName);
+  return {
+    accent: pdfColor(palette.accent.rgb),
+    secondary: pdfColor(palette.secondary.rgb),
+    surface: pdfColor(palette.surface.rgb),
+    table: pdfColor(palette.table.rgb),
+    border: pdfColor(palette.border.rgb),
+    ink: pdfColor(palette.ink.rgb),
+    muted: pdfColor(palette.muted.rgb),
+  };
+}
+
 async function createPreDeliverySignedPdf(snapshot: Snapshot, signatureBytes: Uint8Array, signerName: string, signerCpf: string, signedAt: Date, linkId: string) {
   const document = await PDFDocument.create();
   document.setTitle(`Ficha de EPI - ${snapshot.employee_name}`);
@@ -157,10 +175,11 @@ async function createPreDeliverySignedPdf(snapshot: Snapshot, signatureBytes: Ui
   const pageSize: [number, number] = [595.28, 841.89];
   const margin = 42;
   const width = pageSize[0] - margin * 2;
-  const gold = rgb(0.82, 0.79, 0.03);
-  const ink = rgb(0.14, 0.18, 0.25);
-  const muted = rgb(0.36, 0.4, 0.47);
-  const border = rgb(0.55, 0.58, 0.6);
+  const colors = pdfPalette(snapshot.organization_name);
+  const accent = colors.accent;
+  const ink = colors.ink;
+  const muted = colors.muted;
+  const border = colors.border;
   let page = document.addPage(pageSize);
   let y = 0;
   let logo: PDFImage | null = null;
@@ -182,13 +201,13 @@ async function createPreDeliverySignedPdf(snapshot: Snapshot, signatureBytes: Ui
 
   function drawHeader(target: typeof page) {
     const top = pageSize[1];
-    target.drawRectangle({ x: 0, y: top - 97, width: pageSize[0], height: 97, color: rgb(1, 0.998, 0.96) });
-    target.drawRectangle({ x: 0, y: top - 101, width: pageSize[0], height: 5, color: gold });
+    target.drawRectangle({ x: 0, y: top - 97, width: pageSize[0], height: 97, color: colors.surface });
+    target.drawRectangle({ x: 0, y: top - 101, width: pageSize[0], height: 5, color: accent });
     const headingWidth = width - (logo ? 160 : 0);
     target.drawText(pdfText(renderText(snapshot.organization_name).toUpperCase()), { x: margin, y: top - 35, size: 11, font: bold, color: ink, maxWidth: headingWidth });
     const title = pdfText("FICHA DE EPI - EQUIPAMENTO DE PROTEÇÃO INDIVIDUAL");
     const titleSize = Math.min(12, (headingWidth - 4) * 11.7 / bold.widthOfTextAtSize(title, 11.7));
-    target.drawText(title, { x: margin, y: top - 60, size: titleSize, font: bold, color: ink, maxWidth: headingWidth });
+    target.drawText(title, { x: margin, y: top - 60, size: titleSize, font: bold, color: colors.secondary, maxWidth: headingWidth });
     target.drawText(pdfText("RECIBO DE ENTREGA E RESPONSABILIDADE"), { x: margin, y: top - 78, size: 8, font: regular, color: muted });
     if (logo) {
       const scale = Math.min(138 / logo.width, 57 / logo.height);
@@ -242,7 +261,7 @@ async function createPreDeliverySignedPdf(snapshot: Snapshot, signatureBytes: Ui
     const height = 27;
     let x = margin;
     labels.forEach((label, index) => {
-      page.drawRectangle({ x, y: y - height, width: widths[index], height, color: rgb(0.95, 0.94, 0.8), borderColor: border, borderWidth: 0.65 });
+      page.drawRectangle({ x, y: y - height, width: widths[index], height, color: colors.table, borderColor: border, borderWidth: 0.65 });
       drawWrapped(label, x + 4, y - 9, widths[index] - 8, 6.4, bold, ink, 7.2);
       x += widths[index];
     });
@@ -289,7 +308,7 @@ async function createPreDeliverySignedPdf(snapshot: Snapshot, signatureBytes: Ui
   const declaration = "Declaro que recebi os equipamentos de proteção relacionados nesta ficha e que fui orientado(a) sobre seu uso, finalidade, limitações, guarda e conservação, conforme as medidas de prevenção da organização e as NR-06 e NR-01. Comprometo-me a utilizar corretamente os equipamentos, seguir as orientações recebidas, comunicar danos ou alterações e devolvê-los quando solicitado, inclusive em caso de substituição, mudança de função ou desligamento.\nEstou ciente de que situações de perda, extravio, dano ou uso inadequado serão apuradas individualmente. Qualquer ressarcimento ou desconto dependerá da apuração e dos requisitos legais aplicáveis; esta declaração, por si só, não autoriza desconto automático.";
   const declarationLines = wrappedLines(declaration, regular, 7.2, width - 18);
   const declarationHeight = declarationLines.length * 9.5 + 26;
-  page.drawRectangle({ x: margin, y: y - declarationHeight, width, height: declarationHeight, color: rgb(0.985, 0.985, 0.975), borderColor: border, borderWidth: 0.7 });
+  page.drawRectangle({ x: margin, y: y - declarationHeight, width, height: declarationHeight, color: colors.surface, borderColor: border, borderWidth: 0.7 });
   page.drawText(pdfText("DECLARAÇÃO DE RECEBIMENTO E RESPONSABILIDADE"), { x: margin + 9, y: y - 13, size: 7.3, font: bold, color: ink });
   drawWrapped(declaration, margin + 9, y - 26, width - 18, 7.2, regular, ink, 9.5);
   y -= declarationHeight + 9;
@@ -347,7 +366,7 @@ async function createPreDeliverySignedPdf(snapshot: Snapshot, signatureBytes: Ui
   const website = isDsx ? "www.dsxenergia.com.br" : "";
   const footer = [snapshot.organization_cnpj ? `CNPJ ${snapshot.organization_cnpj}` : "", address, phone, website].filter(Boolean).join("  |  ");
   for (const [index, currentPage] of document.getPages().entries()) {
-    currentPage.drawLine({ start: { x: margin, y: 38 }, end: { x: pageSize[0] - margin, y: 38 }, thickness: 2.5, color: gold });
+    currentPage.drawLine({ start: { x: margin, y: 38 }, end: { x: pageSize[0] - margin, y: 38 }, thickness: 2.5, color: accent });
     if (footer) currentPage.drawText(pdfText(footer), { x: margin, y: 25, size: 6.1, font: regular, color: muted, maxWidth: width });
     currentPage.drawText(pdfText(`Registro ${linkId} · ${index + 1}/${document.getPageCount()} · assinatura por link de uso único; não utiliza certificado ICP-Brasil.`), { x: margin, y: 13, size: 5.5, font: regular, color: muted, maxWidth: width });
   }
@@ -365,10 +384,11 @@ async function createSignedReturnPdf(snapshot: Snapshot, signatureBytes: Uint8Ar
   const pageSize: [number, number] = [595.28, 841.89];
   const margin = 42;
   const width = pageSize[0] - margin * 2;
-  const ink = rgb(0.14, 0.20, 0.32);
-  const muted = rgb(0.35, 0.40, 0.48);
-  const border = rgb(0.62, 0.64, 0.65);
-  const gold = rgb(0.82, 0.79, 0.0);
+  const colors = pdfPalette(snapshot.organization_name);
+  const ink = colors.ink;
+  const muted = colors.muted;
+  const border = colors.border;
+  const accent = colors.accent;
   let page = document.addPage(pageSize);
   let y = 0;
   let logo: PDFImage | null = null;
@@ -421,10 +441,10 @@ async function createSignedReturnPdf(snapshot: Snapshot, signatureBytes: Uint8Ar
   function drawHeader() {
     const top = pageSize[1];
     page.drawRectangle({ x: 0, y: top - 100, width: pageSize[0], height: 100, color: rgb(1, 1, 1) });
-    page.drawRectangle({ x: pageSize[0] * 0.62, y: top - 100, width: pageSize[0] * 0.38, height: 96, color: rgb(1, 0.996, 0.94) });
-    page.drawRectangle({ x: 0, y: top - 105, width: pageSize[0], height: 5, color: gold });
+    page.drawRectangle({ x: pageSize[0] * 0.62, y: top - 100, width: pageSize[0] * 0.38, height: 96, color: colors.surface });
+    page.drawRectangle({ x: 0, y: top - 105, width: pageSize[0], height: 5, color: accent });
     page.drawText(safeText(snapshot.organization_name.toLocaleUpperCase("pt-BR")), { x: margin, y: top - 33, size: 11, font: bold, color: ink, maxWidth: width - (logo ? 165 : 0) });
-    page.drawText(safeText("TERMO DE DEVOLUÇÃO DE EPI / EPC"), { x: margin, y: top - 57, size: 12.5, font: bold, color: ink, maxWidth: width - (logo ? 165 : 0) });
+    page.drawText(safeText("TERMO DE DEVOLUÇÃO DE EPI / EPC"), { x: margin, y: top - 57, size: 12.5, font: bold, color: colors.secondary, maxWidth: width - (logo ? 165 : 0) });
     page.drawText(safeText(hasIncident ? "REGISTRO DE OCORRÊNCIA · CIÊNCIA E APURAÇÃO INDIVIDUAL" : "RECIBO DE DEVOLUÇÃO E RESPONSABILIDADE"), { x: margin, y: top - 76, size: 7.5, font: regular, color: muted, maxWidth: width - (logo ? 165 : 0) });
     if (logo) {
       const scale = Math.min(138 / logo.width, 54 / logo.height);
@@ -476,8 +496,8 @@ async function createSignedReturnPdf(snapshot: Snapshot, signatureBytes: Uint8Ar
   const declarationLines = wrapped(declaration, regular, 7.1, width - 20);
   const declarationHeight = declarationLines.length * 9 + 28;
   ensureSpace(declarationHeight + 20);
-  page.drawRectangle({ x: margin, y: y - declarationHeight, width, height: declarationHeight, color: rgb(0.985, 0.985, 0.975), borderColor: border, borderWidth: 0.7 });
-  page.drawRectangle({ x: margin, y: y - declarationHeight, width: 3, height: declarationHeight, color: gold });
+  page.drawRectangle({ x: margin, y: y - declarationHeight, width, height: declarationHeight, color: colors.surface, borderColor: border, borderWidth: 0.7 });
+  page.drawRectangle({ x: margin, y: y - declarationHeight, width: 3, height: declarationHeight, color: accent });
   page.drawText(safeText(hasIncident ? "DECLARAÇÃO DE CIÊNCIA DA OCORRÊNCIA" : "DECLARAÇÃO DE DEVOLUÇÃO E RESPONSABILIDADE"), { x: margin + 10, y: y - 14, size: 7.3, font: bold, color: ink });
   writeWrapped(declaration, margin + 10, y - 28, width - 20, 7.1, regular, ink, 9);
   y -= declarationHeight + 13;
@@ -504,7 +524,7 @@ async function createSignedReturnPdf(snapshot: Snapshot, signatureBytes: Uint8Ar
     let x = margin;
     const tableHeight = 28;
     tableLabels.forEach((label, index) => {
-      page.drawRectangle({ x, y: y - tableHeight, width: tableWidths[index], height: tableHeight, color: rgb(0.95, 0.94, 0.79), borderColor: border, borderWidth: 0.65 });
+      page.drawRectangle({ x, y: y - tableHeight, width: tableWidths[index], height: tableHeight, color: colors.table, borderColor: border, borderWidth: 0.65 });
       writeWrapped(label, x + 4, y - 9, tableWidths[index] - 8, 6.2, bold, ink, 7.3);
       x += tableWidths[index];
     });
@@ -570,7 +590,7 @@ async function createSignedReturnPdf(snapshot: Snapshot, signatureBytes: Uint8Ar
   const website = isDsx ? "www.dsxenergia.com.br" : "";
   const footer = [snapshot.organization_cnpj ? `CNPJ ${snapshot.organization_cnpj}` : "", address, phone, website].filter(Boolean).join("  |  ");
   for (const [index, currentPage] of document.getPages().entries()) {
-    currentPage.drawLine({ start: { x: margin, y: 38 }, end: { x: pageSize[0] - margin, y: 38 }, thickness: 2.5, color: gold });
+    currentPage.drawLine({ start: { x: margin, y: 38 }, end: { x: pageSize[0] - margin, y: 38 }, thickness: 2.5, color: accent });
     if (footer) currentPage.drawText(safeText(footer), { x: margin, y: 25, size: 6, font: regular, color: muted, maxWidth: width });
     currentPage.drawText(safeText(`Registro ${linkId} · ${index + 1}/${document.getPageCount()} · não autoriza desconto automático.`), { x: margin, y: 13, size: 5.5, font: regular, color: muted, maxWidth: width });
   }
@@ -588,11 +608,12 @@ async function createSignedDeductionPdf(snapshot: Snapshot, signatureBytes: Uint
   const pageSize: [number, number] = [595.28, 841.89];
   const margin = 42;
   const width = pageSize[0] - margin * 2;
-  const ink = rgb(0.14, 0.18, 0.25);
-  const muted = rgb(0.36, 0.4, 0.47);
-  const gold = rgb(0.82, 0.79, 0.03);
-  const border = rgb(0.72, 0.75, 0.78);
-  const pale = rgb(0.985, 0.982, 0.93);
+  const colors = pdfPalette(snapshot.organization_name);
+  const ink = colors.ink;
+  const muted = colors.muted;
+  const accent = colors.accent;
+  const border = colors.border;
+  const pale = colors.surface;
   const safeText = (value: unknown) => String(value ?? "").replace(/[\r\n\t]+/g, " ").replace(/\s+/g, " ").trim()
     .normalize("NFKD").replace(/[\u0300-\u036f]/g, "").replace(/[^\x20-\x7e]/g, "-");
   const money = (value: unknown) => `R$ ${Number(value || 0).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -633,9 +654,9 @@ async function createSignedDeductionPdf(snapshot: Snapshot, signatureBytes: Uint
   function drawHeader(target: typeof page) {
     const top = pageSize[1];
     target.drawRectangle({ x: 0, y: top - 98, width: pageSize[0], height: 98, color: pale });
-    target.drawRectangle({ x: 0, y: top - 103, width: pageSize[0], height: 5, color: gold });
+    target.drawRectangle({ x: 0, y: top - 103, width: pageSize[0], height: 5, color: accent });
     target.drawText(safeText(snapshot.organization_name.toLocaleUpperCase("pt-BR")), { x: margin, y: top - 32, size: 10.5, font: bold, color: ink, maxWidth: width - (logo ? 155 : 0) });
-    target.drawText("AUTORIZACAO ESPECIFICA PARA DESCONTO EM FOLHA", { x: margin, y: top - 55, size: 11.5, font: bold, color: ink, maxWidth: width - (logo ? 155 : 0) });
+    target.drawText("AUTORIZACAO ESPECIFICA PARA DESCONTO EM FOLHA", { x: margin, y: top - 55, size: 11.5, font: bold, color: colors.secondary, maxWidth: width - (logo ? 155 : 0) });
     target.drawText("REGISTRO INDIVIDUAL DE OCORRENCIA E AUTORIZACAO", { x: margin, y: top - 74, size: 7, font: regular, color: muted, maxWidth: width - (logo ? 155 : 0) });
     if (logo) {
       const scale = Math.min(132 / logo.width, 55 / logo.height);
@@ -679,8 +700,8 @@ async function createSignedDeductionPdf(snapshot: Snapshot, signatureBytes: Uint
   const disclosureLines = wrap(disclosure, regular, 7.2, width - 20);
   const disclosureHeight = disclosureLines.length * 9.4 + 29;
   ensureSpace(disclosureHeight + 16);
-  page.drawRectangle({ x: margin, y: y - disclosureHeight, width, height: disclosureHeight, color: rgb(0.985, 0.985, 0.975), borderColor: border, borderWidth: 0.65 });
-  page.drawRectangle({ x: margin, y: y - disclosureHeight, width: 3, height: disclosureHeight, color: gold });
+  page.drawRectangle({ x: margin, y: y - disclosureHeight, width, height: disclosureHeight, color: colors.surface, borderColor: border, borderWidth: 0.65 });
+  page.drawRectangle({ x: margin, y: y - disclosureHeight, width: 3, height: disclosureHeight, color: accent });
   page.drawText("DECLARAÇÃO E AUTORIZAÇÃO INDIVIDUAL", { x: margin + 10, y: y - 14, size: 7.3, font: bold, color: ink });
   writeWrapped(disclosure, margin + 10, y - 29, width - 20, 7.2, regular, 9.4);
   y -= disclosureHeight + 12;
@@ -696,7 +717,7 @@ async function createSignedDeductionPdf(snapshot: Snapshot, signatureBytes: Uint
   function tableHeader() {
     let x = margin;
     labels.forEach((label, index) => {
-      page.drawRectangle({ x, y: y - 25, width: columns[index], height: 25, color: pale, borderColor: border, borderWidth: 0.55 });
+      page.drawRectangle({ x, y: y - 25, width: columns[index], height: 25, color: colors.table, borderColor: border, borderWidth: 0.55 });
       page.drawText(safeText(label), { x: x + 3, y: y - 9, size: 5.8, font: bold, color: ink, maxWidth: columns[index] - 6 });
       x += columns[index];
     });
@@ -750,8 +771,8 @@ async function createSignedDeductionPdf(snapshot: Snapshot, signatureBytes: Uint
     const statementLines = wrap(employeeStatement, regular, 6.8, width - 20);
     const statementHeight = statementLines.length * 8.5 + 40;
     ensureSpace(statementHeight + 12);
-    page.drawRectangle({ x: margin, y: y - statementHeight, width, height: statementHeight, color: rgb(0.985, 0.985, 0.975), borderColor: border, borderWidth: 0.65 });
-    page.drawRectangle({ x: margin, y: y - statementHeight, width: 3, height: statementHeight, color: gold });
+    page.drawRectangle({ x: margin, y: y - statementHeight, width, height: statementHeight, color: colors.surface, borderColor: border, borderWidth: 0.65 });
+    page.drawRectangle({ x: margin, y: y - statementHeight, width: 3, height: statementHeight, color: accent });
     page.drawText("RELATO FACULTATIVO DO COLABORADOR", { x: margin + 10, y: y - 14, size: 7.1, font: bold, color: ink });
     writeWrapped(employeeStatement, margin + 10, y - 27, width - 20, 6.8, regular, 8.5);
     page.drawText("Texto informado pelo colaborador e incorporado ao documento antes da assinatura.", { x: margin + 10, y: y - 31 - statementLines.length * 8.5, size: 5.4, font: regular, color: muted, maxWidth: width - 20 });
@@ -776,7 +797,7 @@ async function createSignedDeductionPdf(snapshot: Snapshot, signatureBytes: Uint
   const phone = snapshot.organization_phone || (isDsx ? "+55 67 3425-2324" : "");
   const footer = [snapshot.organization_cnpj ? `CNPJ ${snapshot.organization_cnpj}` : "", address, phone, isDsx ? "www.dsxenergia.com.br" : ""].filter(Boolean).join(" | ");
   for (const [index, currentPage] of document.getPages().entries()) {
-    currentPage.drawLine({ start: { x: margin, y: 38 }, end: { x: pageSize[0] - margin, y: 38 }, thickness: 2.5, color: gold });
+    currentPage.drawLine({ start: { x: margin, y: 38 }, end: { x: pageSize[0] - margin, y: 38 }, thickness: 2.5, color: accent });
     if (footer) currentPage.drawText(safeText(footer), { x: margin, y: 25, size: 5.7, font: regular, color: muted, maxWidth: width });
     currentPage.drawText(safeText(`Registro ${linkId} - ${index + 1}/${document.getPageCount()} - desconto depende dos procedimentos legais aplicaveis.`), { x: margin, y: 13, size: 5.2, font: regular, color: muted, maxWidth: width });
   }
@@ -794,10 +815,11 @@ async function createSignedWitnessPdf(snapshot: Snapshot, signatureBytes: Uint8A
   const size: [number, number] = [595.28, 841.89];
   const margin = 42;
   const width = size[0] - margin * 2;
-  const ink = rgb(0.14, 0.18, 0.25);
-  const muted = rgb(0.36, 0.4, 0.47);
-  const gold = rgb(0.82, 0.79, 0.03);
-  const pale = rgb(0.985, 0.982, 0.93);
+  const colors = pdfPalette(snapshot.organization_name);
+  const ink = colors.ink;
+  const muted = colors.muted;
+  const accent = colors.accent;
+  const pale = colors.surface;
   const safe = (value: unknown) => String(value ?? "").replace(/[\r\n\t]+/g, " ").replace(/\s+/g, " ").trim()
     .normalize("NFKD").replace(/[\u0300-\u036f]/g, "").replace(/[^\x20-\x7e]/g, "-");
   const wrap = (value: unknown, font: typeof regular, fontSize: number, maxWidth: number) => {
@@ -841,9 +863,9 @@ async function createSignedWitnessPdf(snapshot: Snapshot, signatureBytes: Uint8A
   let y = size[1] - 126;
   function drawHeader(target: typeof page) {
     target.drawRectangle({ x: 0, y: size[1] - 98, width: size[0], height: 98, color: pale });
-    target.drawRectangle({ x: 0, y: size[1] - 103, width: size[0], height: 5, color: gold });
+    target.drawRectangle({ x: 0, y: size[1] - 103, width: size[0], height: 5, color: accent });
     target.drawText(safe(snapshot.organization_name.toLocaleUpperCase("pt-BR")), { x: margin, y: size[1] - 32, size: 10.5, font: bold, color: ink, maxWidth: width - (logo ? 155 : 0) });
-    target.drawText("REGISTRO DE APRESENTACAO - DECLARACAO DE TESTEMUNHA", { x: margin, y: size[1] - 56, size: 10.2, font: bold, color: ink, maxWidth: width - (logo ? 155 : 0) });
+    target.drawText("REGISTRO DE APRESENTACAO - DECLARACAO DE TESTEMUNHA", { x: margin, y: size[1] - 56, size: 10.2, font: bold, color: colors.secondary, maxWidth: width - (logo ? 155 : 0) });
     target.drawText("ASSINATURA INDIVIDUAL PARA CONFIRMAR SOMENTE O FATO PRESENCIADO", { x: margin, y: size[1] - 75, size: 6.8, font: regular, color: muted, maxWidth: width - (logo ? 155 : 0) });
     if (logo) {
       const scale = Math.min(132 / logo.width, 55 / logo.height);
@@ -853,7 +875,7 @@ async function createSignedWitnessPdf(snapshot: Snapshot, signatureBytes: Uint8A
   function drawFooter(target: typeof page, index: number) {
     const isDsx = snapshot.organization_name.toLowerCase().includes("dsx");
     const contact = [snapshot.organization_cnpj ? `CNPJ ${snapshot.organization_cnpj}` : "", snapshot.organization_address || (isDsx ? "Rua Harrison de Figueiredo, 132, Dourados-MS" : ""), snapshot.organization_phone || (isDsx ? "+55 67 3425-2324" : ""), isDsx ? "www.dsxenergia.com.br" : ""].filter(Boolean).join(" | ");
-    target.drawLine({ start: { x: margin, y: 38 }, end: { x: size[0] - margin, y: 38 }, thickness: 2.2, color: gold });
+    target.drawLine({ start: { x: margin, y: 38 }, end: { x: size[0] - margin, y: 38 }, thickness: 2.2, color: accent });
     if (contact) target.drawText(safe(contact), { x: margin, y: 25, size: 5.5, font: regular, color: muted, maxWidth: width });
     target.drawText(safe(`Registro ${linkId} - ${index + 1}/${document.getPageCount()} - assinatura nao representa o colaborador nem autoriza desconto.`), { x: margin, y: 13, size: 5.1, font: regular, color: muted, maxWidth: width });
   }
@@ -901,9 +923,9 @@ async function createSignedWitnessPdf(snapshot: Snapshot, signatureBytes: Uint8A
   const statementLines = wrap(statement, regular, 8, width - 22);
   const statementHeight = statementLines.length * 10.5 + 28;
   ensureSpace(statementHeight + 12);
-  page.drawRectangle({ x: margin, y: y - statementHeight, width, height: statementHeight, color: pale, borderColor: rgb(0.72, 0.75, 0.78), borderWidth: 0.6 });
-  page.drawRectangle({ x: margin, y: y - statementHeight, width: 3, height: statementHeight, color: gold });
-  page.drawText("DECLARACAO DA TESTEMUNHA", { x: margin + 10, y: y - 14, size: 7.2, font: bold, color: ink });
+  page.drawRectangle({ x: margin, y: y - statementHeight, width, height: statementHeight, color: pale, borderColor: colors.border, borderWidth: 0.6 });
+  page.drawRectangle({ x: margin, y: y - statementHeight, width: 3, height: statementHeight, color: accent });
+  page.drawText("DECLARACAO DA TESTEMUNHA", { x: margin + 10, y: y - 14, size: 7.2, font: bold, color: colors.secondary });
   statementLines.forEach((line, index) => page.drawText(line, { x: margin + 10, y: y - 29 - index * 10.5, size: 8, font: regular, color: ink, maxWidth: width - 22 }));
   y -= statementHeight + 14;
   writeLines("ITENS E FATOS DO REGISTRO", 8.5, true, 13);
@@ -917,7 +939,7 @@ async function createSignedWitnessPdf(snapshot: Snapshot, signatureBytes: Uint8A
     ].filter(Boolean).join(" - ");
     const lines = [...wrap(title, bold, 7.5, width - 12), ...wrap(detail, regular, 6.8, width - 12)];
     ensureSpace(lines.length * 9 + 5);
-    page.drawRectangle({ x: margin, y: y - lines.length * 9 - 5, width, height: lines.length * 9 + 5, borderColor: rgb(0.82, 0.84, 0.87), borderWidth: 0.45, color: rgb(1, 1, 1) });
+    page.drawRectangle({ x: margin, y: y - lines.length * 9 - 5, width, height: lines.length * 9 + 5, borderColor: colors.border, borderWidth: 0.45, color: rgb(1, 1, 1) });
     lines.forEach((line, index) => page.drawText(line, { x: margin + 6, y: y - 11 - index * 9, size: index < wrap(title, bold, 7.5, width - 12).length ? 7.5 : 6.8, font: index < wrap(title, bold, 7.5, width - 12).length ? bold : regular, color: ink, maxWidth: width - 12 }));
     y -= lines.length * 9 + 8;
   }
@@ -961,18 +983,19 @@ async function createSignedPdf(snapshot: Snapshot, signatureBytes: Uint8Array, s
   const margin = 46;
   let page = document.addPage(pageSize);
   let y = 794;
-  const gold = rgb(0.82, 0.79, 0.03);
+  const colors = pdfPalette(snapshot.organization_name);
+  const accent = colors.accent;
   let organizationLogo: PDFImage | null = null;
 
   function drawHeader() {
     const top = pageSize[1];
-    page.drawRectangle({ x: 0, y: top - 102, width: pageSize[0], height: 102, color: rgb(1, 0.998, 0.96) });
-    page.drawRectangle({ x: 0, y: top - 107, width: pageSize[0], height: 5, color: gold });
-    page.drawText(pdfText(renderText(snapshot.organization_name).toLocaleUpperCase("pt-BR")), { x: margin, y: top - 31, size: 11, font: bold, color: rgb(0.14, 0.18, 0.25), maxWidth: organizationLogo ? 340 : pageSize[0] - margin * 2 });
-    page.drawText(pdfText(snapshot.type === "delivery" ? "FICHA DE ENTREGA DE EPI/EPC" : "FICHA DE DEVOLUÇÃO DE EPI/EPC"), { x: margin, y: top - 54, size: 13, font: bold, color: rgb(0.14, 0.18, 0.25), maxWidth: organizationLogo ? 340 : pageSize[0] - margin * 2 });
-    page.drawText(pdfText(snapshot.type === "return" && snapshot.items.some((value) => object(value).incident_type && object(value).incident_type !== "normal") ? "CIÊNCIA DE OCORRÊNCIA E ANÁLISE DE RESPONSABILIDADE" : "RECIBO DE MOVIMENTAÇÃO E RESPONSABILIDADE"), { x: margin, y: top - 72, size: 8, font: regular, color: rgb(0.38, 0.43, 0.5), maxWidth: organizationLogo ? 340 : pageSize[0] - margin * 2 });
+    page.drawRectangle({ x: 0, y: top - 102, width: pageSize[0], height: 102, color: colors.surface });
+    page.drawRectangle({ x: 0, y: top - 107, width: pageSize[0], height: 5, color: accent });
+    page.drawText(pdfText(renderText(snapshot.organization_name).toLocaleUpperCase("pt-BR")), { x: margin, y: top - 31, size: 11, font: bold, color: colors.ink, maxWidth: organizationLogo ? 340 : pageSize[0] - margin * 2 });
+    page.drawText(pdfText(snapshot.type === "delivery" ? "FICHA DE ENTREGA DE EPI/EPC" : "FICHA DE DEVOLUÇÃO DE EPI/EPC"), { x: margin, y: top - 54, size: 13, font: bold, color: colors.secondary, maxWidth: organizationLogo ? 340 : pageSize[0] - margin * 2 });
+    page.drawText(pdfText(snapshot.type === "return" && snapshot.items.some((value) => object(value).incident_type && object(value).incident_type !== "normal") ? "CIÊNCIA DE OCORRÊNCIA E ANÁLISE DE RESPONSABILIDADE" : "RECIBO DE MOVIMENTAÇÃO E RESPONSABILIDADE"), { x: margin, y: top - 72, size: 8, font: regular, color: colors.muted, maxWidth: organizationLogo ? 340 : pageSize[0] - margin * 2 });
     const details = [snapshot.organization_cnpj ? `CNPJ ${snapshot.organization_cnpj}` : "", snapshot.organization_address || "", snapshot.organization_phone || ""].filter(Boolean).join(" · ");
-    if (details) page.drawText(pdfText(renderText(details)), { x: margin, y: top - 91, size: 7, font: regular, color: rgb(0.38, 0.43, 0.5), maxWidth: organizationLogo ? 340 : pageSize[0] - margin * 2 });
+    if (details) page.drawText(pdfText(renderText(details)), { x: margin, y: top - 91, size: 7, font: regular, color: colors.muted, maxWidth: organizationLogo ? 340 : pageSize[0] - margin * 2 });
     if (organizationLogo) {
       const scale = Math.min(82 / organizationLogo.width, 51 / organizationLogo.height);
       const width = organizationLogo.width * scale;
@@ -1009,7 +1032,7 @@ async function createSignedPdf(snapshot: Snapshot, signatureBytes: Uint8Array, s
     const lines = wrapPdfText(text, size, isBold);
     for (const value of lines) {
       if (y < 58) newPage();
-      page.drawText(value, { x: margin, y, size, font, color: rgb(0.17, 0.22, 0.31), maxWidth: pageSize[0] - margin * 2 });
+      page.drawText(value, { x: margin, y, size, font, color: colors.ink, maxWidth: pageSize[0] - margin * 2 });
       y -= gap;
     }
   }
@@ -1098,33 +1121,33 @@ async function createSignedPdf(snapshot: Snapshot, signatureBytes: Uint8Array, s
   line(statement, 9, false, 14);
   y -= 10;
   if (y < 220) newPage();
-  page.drawLine({ start: { x: margin, y: y - 62 }, end: { x: margin + 238, y: y - 62 }, thickness: 0.8, color: rgb(0.4, 0.45, 0.53) });
+  page.drawLine({ start: { x: margin, y: y - 62 }, end: { x: margin + 238, y: y - 62 }, thickness: 0.8, color: colors.ink });
   const imageScale = Math.min(220 / signature.width, 58 / signature.height);
   const imageWidth = signature.width * imageScale;
   const imageHeight = signature.height * imageScale;
   page.drawImage(signature, { x: margin + (238 - imageWidth) / 2, y: y - imageHeight - 58, width: imageWidth, height: imageHeight });
-  page.drawText("Assinatura eletrônica do colaborador", { x: margin, y: y - 77, size: 8, font: regular, color: rgb(0.38, 0.43, 0.5) });
-  page.drawText(signerName, { x: margin, y: y - 92, size: 9, font: bold, color: rgb(0.17, 0.22, 0.31) });
-  page.drawText(`CPF ${maskedCpf(signerCpf)}`, { x: margin, y: y - 106, size: 8, font: regular, color: rgb(0.38, 0.43, 0.5) });
-  page.drawText(`Assinado em ${new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeStyle: "short", timeZone: "America/Cuiaba" }).format(signedAt)}`, { x: margin, y: y - 119, size: 8, font: regular, color: rgb(0.38, 0.43, 0.5) });
+  page.drawText("Assinatura eletrônica do colaborador", { x: margin, y: y - 77, size: 8, font: regular, color: colors.muted });
+  page.drawText(signerName, { x: margin, y: y - 92, size: 9, font: bold, color: colors.ink });
+  page.drawText(`CPF ${maskedCpf(signerCpf)}`, { x: margin, y: y - 106, size: 8, font: regular, color: colors.muted });
+  page.drawText(`Assinado em ${new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeStyle: "short", timeZone: "America/Cuiaba" }).format(signedAt)}`, { x: margin, y: y - 119, size: 8, font: regular, color: colors.muted });
   const signatureNotice = snapshot.type === "delivery"
     ? `Registro EPIS+ ${linkId}. O aceite, a identificação informada, a data/hora e os itens desta ficha ficam registrados para rastreabilidade do fornecimento de EPI, conforme NR-06, item 6.5.1(d). Assinatura eletrônica por link individual de uso único; não utiliza certificado ICP-Brasil.`
     : `Registro EPIS+ ${linkId}. O aceite, a identificação informada, a data/hora e os itens desta ficha ficam registrados para rastreabilidade da devolução. Assinatura eletrônica por link individual de uso único; não utiliza certificado ICP-Brasil.`;
   let footerY = y - 134;
   for (const value of wrapPdfText(`Responsável que enviou o link: ${renderText(snapshot.responsible_name)}`, 8)) {
-    page.drawText(value, { x: margin, y: footerY, size: 8, font: regular, color: rgb(0.38, 0.43, 0.5) });
+    page.drawText(value, { x: margin, y: footerY, size: 8, font: regular, color: colors.muted });
     footerY -= 10;
   }
   footerY -= 4;
   for (const value of wrapPdfText(signatureNotice, 7)) {
-    page.drawText(value, { x: margin, y: footerY, size: 7, font: regular, color: rgb(0.45, 0.49, 0.55) });
+    page.drawText(value, { x: margin, y: footerY, size: 7, font: regular, color: colors.muted });
     footerY -= 9;
   }
   const footerDetails = [snapshot.organization_cnpj ? `CNPJ ${snapshot.organization_cnpj}` : "", snapshot.organization_address || "", snapshot.organization_phone || "", snapshot.organization_name.toUpperCase().includes("DSX") ? "www.dsxenergia.com.br" : ""].filter(Boolean).join("  |  ");
   for (const [index, currentPage] of document.getPages().entries()) {
-    currentPage.drawLine({ start: { x: margin, y: 34 }, end: { x: pageSize[0] - margin, y: 34 }, thickness: 1.2, color: gold });
-    if (footerDetails) currentPage.drawText(pdfText(renderText(footerDetails)), { x: margin, y: 23, size: 6, font: regular, color: rgb(0.38, 0.43, 0.5), maxWidth: pageSize[0] - margin * 2 });
-    currentPage.drawText(pdfText(`EPIS+ · Registro ${linkId} · ${index + 1}/${document.getPageCount()}`), { x: margin, y: 12, size: 5.5, font: regular, color: rgb(0.45, 0.49, 0.55), maxWidth: pageSize[0] - margin * 2 });
+    currentPage.drawLine({ start: { x: margin, y: 34 }, end: { x: pageSize[0] - margin, y: 34 }, thickness: 1.2, color: accent });
+    if (footerDetails) currentPage.drawText(pdfText(renderText(footerDetails)), { x: margin, y: 23, size: 6, font: regular, color: colors.muted, maxWidth: pageSize[0] - margin * 2 });
+    currentPage.drawText(pdfText(`EPIS+ · Registro ${linkId} · ${index + 1}/${document.getPageCount()}`), { x: margin, y: 12, size: 5.5, font: regular, color: colors.muted, maxWidth: pageSize[0] - margin * 2 });
   }
   return document.save();
 }

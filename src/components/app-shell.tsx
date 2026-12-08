@@ -2,6 +2,7 @@
 
 import { ArrowDownToLine, ArrowLeftRight, ArrowUpRight, Bell, Boxes, Building2, CalendarClock, ChevronDown, CircleHelp, ClipboardCheck, ClipboardList, LayoutDashboard, LogOut, Menu, PackageCheck, Search, Settings, SlidersHorizontal, ShieldCheck, Stethoscope, Users, Wallet, X } from "lucide-react";
 import Link from "next/link";
+import Image from "next/image";
 import { usePathname, useRouter } from "next/navigation";
 import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
@@ -503,7 +504,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         {mobileMenu && <button type="button" className="sidebar-backdrop" onClick={() => setMobileMenu(false)} aria-label="Fechar menu" />}
         <aside id="main-navigation" className={`sidebar ${mobileMenu ? "open" : ""}`} aria-label="Navegação principal" onKeyDown={handleMenuKeyDown}>
           <div className={`brand ${organizationLogo ? "brand-with-custom-logo" : ""}`}>
-            <div className={`brand-mark ${organizationLogo ? "brand-mark-custom" : ""}`}>{organizationLogo ? <img src={organizationLogo} alt={organizationName ? `Logo ${organizationName}` : "Logo da organização"} /> : <ShieldCheck size={22} />}</div>
+            <div className={`brand-mark ${organizationLogo ? "brand-mark-custom" : ""}`}>{organizationLogo ? <Image src={organizationLogo} alt={organizationName ? `Logo ${organizationName}` : "Logo da organização"} width={92} height={40} unoptimized /> : <ShieldCheck size={22} />}</div>
             <div className="brand-copy"><strong className="brand-title" title={organizationName || "EPIS+"}>{organizationName || <>EPIS<span>+</span></>}</strong><small>Gestão inteligente</small></div>
             <button ref={closeMenuRef} className="close-menu" type="button" onClick={() => setMobileMenu(false)} aria-label="Fechar menu"><X size={20} /></button>
           </div>

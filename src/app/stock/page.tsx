@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowDownAZ, ArrowUpAZ, Boxes, ClipboardList, LoaderCircle, Printer, Search, X } from "lucide-react";
 import Link from "next/link";
 import { FeedbackMessage } from "@/components/feedback-message";
@@ -52,7 +52,7 @@ export default function StockPage() {
   const mountedRef = useRef(true);
   const loadVersion = useRef(0);
 
-  async function load() {
+  const load = useCallback(async () => {
     const version = ++loadVersion.current;
     if (!selectedBaseId) { setLoading(false); return; }
     if (mountedRef.current) { setLoading(true); setError(""); }
@@ -107,7 +107,7 @@ export default function StockPage() {
     } finally {
       if (mountedRef.current && version === loadVersion.current) setLoading(false);
     }
-  }
+  }, [selectedBaseId]);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -116,7 +116,7 @@ export default function StockPage() {
     events.forEach((eventName) => window.addEventListener(eventName, refresh));
     void load();
     return () => { mountedRef.current = false; loadVersion.current += 1; events.forEach((eventName) => window.removeEventListener(eventName, refresh)); };
-  }, [selectedBaseId, basesLoading]);
+  }, [basesLoading, load]);
 
   function retryLoad() { void load(); }
   useEffect(() => { const requestedFilter = new URLSearchParams(window.location.search).get("filter"); if (["normal", "low", "empty"].includes(requestedFilter ?? "")) setFilter(requestedFilter!); }, []);
