@@ -7,11 +7,21 @@ import { createClient } from "@/lib/supabase/client";
 
 type InviteMode = "loading" | "accept" | "signup" | "signin";
 
+async function getInvitationEmail(supabase: ReturnType<typeof createClient>, token: string) {
+  try {
+    const { data, error } = await supabase.rpc("get_organization_invitation_signup_email", { p_token: token });
+    return error || typeof data !== "string" ? "" : data;
+  } catch {
+    return "";
+  }
+}
+
 export default function InvitePage() {
   const { token } = useParams<{ token: string }>();
   const [mode, setMode] = useState<InviteMode>("loading");
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
+  const [invitationEmail, setInvitationEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
@@ -20,20 +30,29 @@ export default function InvitePage() {
 
   useEffect(() => {
     let cancelled = false;
-    void createClient().auth.getUser().then(({ data }) => {
+    const supabase = createClient();
+    void supabase.auth.getUser().then(async ({ data }) => {
       if (cancelled) return;
       if (data.user) {
         setEmail(data.user.email || "");
         setName(typeof data.user.user_metadata?.full_name === "string" ? data.user.user_metadata.full_name : "");
         setMode("accept");
-      } else {
-        setMode("signup");
+        return;
       }
-    }).catch(() => {
-      if (!cancelled) setMode("signup");
+      const resolvedInvitationEmail = await getInvitationEmail(supabase, token);
+      if (cancelled) return;
+      setInvitationEmail(resolvedInvitationEmail);
+      setEmail(resolvedInvitationEmail);
+      setMode("signup");
+    }).catch(async () => {
+      const resolvedInvitationEmail = await getInvitationEmail(supabase, token);
+      if (cancelled) return;
+      setInvitationEmail(resolvedInvitationEmail);
+      setEmail(resolvedInvitationEmail);
+      setMode("signup");
     });
     return () => { cancelled = true; };
-  }, []);
+  }, [token]);
 
   async function acceptInvitation(fullName: string) {
     const { error: acceptError } = await createClient().rpc("accept_organization_invitation", {
@@ -122,12 +141,16 @@ export default function InvitePage() {
     setSaving(true);
     setError("");
     try {
-      const { error: signOutError } = await createClient().auth.signOut();
+      const supabase = createClient();
+      const { error: signOutError } = await supabase.auth.signOut();
       if (signOutError) {
         setError("Não foi possível sair desta conta. Atualize a página e tente novamente.");
         return;
       }
+      const resolvedInvitationEmail = await getInvitationEmail(supabase, token);
+      setInvitationEmail(resolvedInvitationEmail);
       setPassword("");
+      setEmail(resolvedInvitationEmail);
       setMode("signin");
     } catch {
       setError("Não foi possível trocar de conta agora. Tente novamente.");
@@ -154,7 +177,7 @@ export default function InvitePage() {
           <form onSubmit={submit}>
             {!isAccept && <>
               {!isSignin && <label htmlFor="invite-name">Nome completo<input id="invite-name" value={name} onChange={(event) => setName(event.target.value)} required maxLength={200} autoComplete="name" /></label>}
-              <label htmlFor="invite-email">E-mail<input id="invite-email" type="email" value={email} onChange={(event) => setEmail(event.target.value)} required autoComplete="email" /></label>
+              <label htmlFor="invite-email">E-mail<input id="invite-email" type="email" value={email} onChange={(event) => setEmail(event.target.value)} required readOnly={Boolean(invitationEmail)} autoComplete="email" /></label>
               <label htmlFor="invite-password">Senha<input id="invite-password" type="password" value={password} onChange={(event) => setPassword(event.target.value)} required minLength={6} autoComplete={isSignup ? "new-password" : "current-password"} /></label>
             </>}
             {isAccept && <>
