@@ -31,7 +31,7 @@ Preencha `NEXT_PUBLIC_SUPABASE_URL` e `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` no 
 
 ### Convites por e-mail
 
-O convite inicial do administrador é enviado pelo servidor usando a API do Resend. Configure `APP_BASE_URL`, `RESEND_API_KEY` e `RESEND_FROM_EMAIL` no ambiente local ou na hospedagem. O domínio usado em `RESEND_FROM_EMAIL` precisa estar verificado para envio no Resend; sem essas variáveis, o sistema não cria o convite. Em falha do provedor após a criação, a tela informa o erro e mantém o link para cópia manual.
+O convite inicial do administrador é enviado pelo servidor usando a API do Resend. Configure `APP_BASE_URL`, `RESEND_API_KEY`, `RESEND_FROM_EMAIL` e `SUPABASE_SECRET_KEY` no ambiente local ou na hospedagem. `SUPABASE_SERVICE_ROLE_KEY` também é aceito como nome legado. A chave secreta do Supabase é usada somente no servidor para concluir um cadastro depois de validar o convite; nunca a exponha ao navegador. O domínio usado em `RESEND_FROM_EMAIL` precisa estar verificado para envio no Resend; sem essas variáveis, o sistema não cria o convite. Em falha do provedor após a criação, a tela informa o erro e mantém o link para cópia manual.
 
 ## Validação
 
