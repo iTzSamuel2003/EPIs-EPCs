@@ -3,11 +3,10 @@
 import { FormEvent, useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
-import { AlertTriangle, ArrowLeft, Ban, Building2, Check, ChevronDown, Copy, Link2, Plus, RotateCw, Save, Trash2, Users, X } from "lucide-react";
+import { AlertTriangle, ArrowLeft, Ban, Building2, Check, ChevronDown, Copy, Link2, Mail, Plus, RotateCw, Save, Trash2, Users, X } from "lucide-react";
 import { FeedbackMessage } from "@/components/feedback-message";
 import { useCurrentUser } from "@/components/app-shell";
 import { createClient } from "@/lib/supabase/client";
-import { PAGE_PERMISSIONS } from "@/lib/access-control";
 
 type LifecycleStatus = "draft" | "awaiting_admin" | "active" | "suspended";
 type InvitationState = "pending" | "expired" | "revoked" | "accepted" | null;
@@ -86,8 +85,6 @@ type ConfirmationAction = {
   invitationId?: string;
   reason: string;
 };
-
-type CreatedInvitation = { invitation_id: string; expires_at: string };
 
 type ContractTemplateStatus = {
   organization_id: string;
@@ -394,7 +391,7 @@ export default function OrganizationsSettingsPage() {
   async function inviteFirstAdmin(organization: Organization) {
     const email = (adminEmails[organization.id] ?? "").trim();
     if (!email) {
-      setError("Informe o e-mail do primeiro administrador para gerar o convite.");
+      setError("Informe o e-mail do primeiro administrador para enviar o convite.");
       return;
     }
     setBusyOrganizationId(organization.id);
@@ -402,23 +399,24 @@ export default function OrganizationsSettingsPage() {
     setSuccess("");
     setInvitationLinks((current) => ({ ...current, [organization.id]: "" }));
     try {
-      const token = crypto.randomUUID().replaceAll("-", "") + crypto.randomUUID().replaceAll("-", "");
-      const { data, error: inviteError } = await createClient().rpc("invite_first_organization_admin", {
-        p_organization_id: organization.id,
-        p_email: email,
-        p_page_paths: PAGE_PERMISSIONS.map(([path]) => path),
-        p_token: token,
+      const response = await fetch("/api/platform/organizations/invite-first-admin", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ organization_id: organization.id, email }),
       });
-      const invitation = (data as CreatedInvitation[] | null)?.[0];
-      if (inviteError || !invitation) {
-        setError(inviteError?.message ?? "Não foi possível gerar o convite do primeiro administrador.");
+      const result = await response.json().catch(() => null) as { error?: string; invitation_url?: string; sent?: boolean } | null;
+      if (result?.invitation_url) {
+        setInvitationLinks((current) => ({ ...current, [organization.id]: result.invitation_url ?? "" }));
+      }
+      if (!response.ok || result?.sent !== true) {
+        if (result?.invitation_url) await loadOrganizations();
+        setError(result?.error ?? "Não foi possível confirmar o envio do convite. Confira o e-mail antes de reenviar.");
         return;
       }
-      setInvitationLinks((current) => ({ ...current, [organization.id]: new URL(`/invite/${token}`, window.location.origin).toString() }));
-      setSuccess("Convite gerado. Copie e envie o link ao administrador; ele expira em 7 dias.");
+      setSuccess(`Convite enviado para ${email}. O link expira em 7 dias.`);
       await loadOrganizations();
     } catch {
-      setError("Não foi possível gerar o convite. Tente novamente.");
+      setError("Não foi possível confirmar o envio. Confira o e-mail antes de reenviar para evitar invalidar um convite já entregue.");
     } finally {
       setBusyOrganizationId(null);
     }
@@ -680,11 +678,11 @@ export default function OrganizationsSettingsPage() {
                   </section>
 
                   <section className="organization-setup-section" aria-labelledby={`organization-invite-${organization.id}`}>
-                    <div className="organization-section-heading"><div><h3 id={`organization-invite-${organization.id}`}>Convidar o primeiro administrador</h3><p>O acesso completo à organização só será ativado depois que o convite for aceito.</p></div>{organization.first_admin_invitation_state && <span className={`organization-invitation-state invitation-${organization.first_admin_invitation_state}`}>{invitationLabels[organization.first_admin_invitation_state]}</span>}</div>
+                    <div className="organization-section-heading"><div><h3 id={`organization-invite-${organization.id}`}>Convidar o primeiro administrador</h3><p>O convite será enviado por e-mail. O acesso completo só será ativado depois que ele for aceito.</p></div>{organization.first_admin_invitation_state && <span className={`organization-invitation-state invitation-${organization.first_admin_invitation_state}`}>{invitationLabels[organization.first_admin_invitation_state]}</span>}</div>
                     {organization.first_admin_email && <p className="organization-current-invite">Último e-mail informado: <strong>{organization.first_admin_email}</strong>{organization.first_admin_expires_at && organization.first_admin_invitation_state === "pending" ? ` · válido até ${new Date(organization.first_admin_expires_at).toLocaleDateString("pt-BR")}` : ""}</p>}
                     <div className="organization-invite-form">
                       <label htmlFor={`organization-admin-email-${organization.id}`}>E-mail do administrador<input id={`organization-admin-email-${organization.id}`} type="email" autoComplete="email" value={adminEmails[organization.id] ?? ""} onChange={(event) => setAdminEmails((current) => ({ ...current, [organization.id]: event.target.value }))} placeholder="nome@empresa.com" required /></label>
-                      <button className="secondary-button" type="button" onClick={() => void inviteFirstAdmin(organization)} disabled={isBusy} aria-busy={isBusy}><Link2 size={15} aria-hidden="true" />{organization.first_admin_invitation_state === "pending" ? "Reemitir convite" : "Gerar convite"}</button>
+                      <button className="secondary-button" type="button" onClick={() => void inviteFirstAdmin(organization)} disabled={isBusy} aria-busy={isBusy}><Mail size={15} aria-hidden="true" />{isBusy ? "Enviando..." : organization.first_admin_invitation_state === "pending" ? "Reenviar convite" : "Enviar convite"}</button>
                     </div>
                     {invitationLink && <div className="invite-link-box organization-invite-link"><input aria-label="Link do convite do primeiro administrador" value={invitationLink} readOnly onFocus={(event) => event.currentTarget.select()} /><button className="secondary-button" type="button" onClick={() => void copyInvitation(organization.id)}>{copiedOrganizationId === organization.id ? <Check size={16} aria-hidden="true" /> : <Copy size={16} aria-hidden="true" />}{copiedOrganizationId === organization.id ? "Copiado" : "Copiar link"}</button></div>}
                     {organization.first_admin_invitation_state === "pending" && organization.first_admin_invitation_id && <button className="organization-text-action organization-danger-action" type="button" onClick={() => setConfirmation({ organizationId: organization.id, kind: "revoke", invitationId: organization.first_admin_invitation_id ?? undefined, reason: "" })} disabled={isBusy}><Ban size={14} aria-hidden="true" /> Revogar convite pendente</button>}

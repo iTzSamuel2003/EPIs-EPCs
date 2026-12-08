@@ -29,6 +29,10 @@ npm run dev
 
 Preencha `NEXT_PUBLIC_SUPABASE_URL` e `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` no `.env.local`. Depois execute a migration pelo Supabase CLI ou SQL Editor. Sem essas variáveis, o dashboard continua disponível em modo demonstrativo e a rota `/login` fica pronta para conectar ao projeto.
 
+### Convites por e-mail
+
+O convite inicial do administrador é enviado pelo servidor usando a API do Resend. Configure `APP_BASE_URL`, `RESEND_API_KEY` e `RESEND_FROM_EMAIL` no ambiente local ou na hospedagem. O domínio usado em `RESEND_FROM_EMAIL` precisa estar verificado para envio no Resend; sem essas variáveis, o sistema não cria o convite. Em falha do provedor após a criação, a tela informa o erro e mantém o link para cópia manual.
+
 ## Validação
 
 `npm run lint` e `npm run build` devem passar antes de cada entrega.
