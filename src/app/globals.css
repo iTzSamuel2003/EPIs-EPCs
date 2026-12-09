@@ -2415,12 +2415,43 @@ body{max-width:100%;overflow-x:hidden;}
 .access-invite-actions{display:grid;justify-items:start;gap:12px}
 .invite-link-box{display:flex;align-items:center;gap:10px;width:min(100%,760px)}
 .invite-link-box input{flex:1;min-width:0}
+.access-invite-panel{border-color:#ded8fa;box-shadow:0 10px 30px #5846a10a}
+.access-pending-invitations{display:grid;gap:12px;margin:0 0 20px;padding:16px;border:1px solid #e8eaf2;border-radius:14px;background:#fafbfe}
+.access-pending-heading{display:flex;align-items:center;justify-content:space-between;gap:16px}
+.access-pending-heading h3,.access-invite-form-heading h3{display:flex;align-items:center;gap:9px;margin:0 0 5px;color:#293853;font-size:15px}
+.access-pending-heading p,.access-invite-form-heading p{margin:0;color:#8290a8;font-size:12px;line-height:1.5}
+.access-pending-heading .access-count{padding:5px 9px}
+.access-refresh-invitations{display:flex;align-items:center;gap:7px;flex:none;padding:9px 11px;font-size:12px}
+.access-pending-list{display:grid;gap:8px}
+.access-pending-row{display:flex;align-items:center;gap:12px;min-width:0;padding:12px;border:1px solid #e7eaf1;border-radius:11px;background:#fff}
+.access-pending-icon{display:grid;place-items:center;flex:none;width:36px;height:36px;border-radius:11px;background:#f0edff;color:#705bd0}
+.access-pending-copy{display:grid;gap:4px;flex:1;min-width:0}
+.access-pending-copy strong{color:#344057;font-size:13px;overflow-wrap:anywhere}
+.access-pending-copy span{color:#8290a8;font-size:11px;line-height:1.45}
+.access-pending-empty{padding:12px;border:1px dashed #dce2ed;border-radius:10px;color:#8290a8;font-size:12px;line-height:1.5}
+.access-pending-error{color:#a4463d;background:#fff8f6}
+.access-revoke-button,.access-revoke-confirm{display:inline-flex;align-items:center;justify-content:center;gap:7px;flex:none;padding:9px 11px;border:1px solid #f0d2cd;border-radius:9px;background:#fff8f6;color:#b5473c;font-size:12px;font-weight:700;cursor:pointer}
+.access-revoke-button:hover,.access-revoke-confirm:hover{background:#fff0ed}
+.access-revoke-button:disabled,.access-revoke-confirm:disabled{opacity:.6;cursor:wait}
+.access-pending-confirm{display:grid;gap:9px;max-width:460px;padding:10px;border:1px solid #f0d2cd;border-radius:10px;background:#fff8f6}
+.access-pending-confirm p{margin:0;color:#8d514a;font-size:11px;line-height:1.5}
+.access-pending-confirm>div{display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap}
+.access-pending-confirm .secondary-button{padding:8px 10px;font-size:11px}
+.access-revoke-confirm{padding:8px 10px;font-size:11px}
+.access-invite-form{display:grid;gap:16px;padding-top:18px;border-top:1px solid #edf0f5}
+.access-invite-form-heading{display:grid;gap:4px}
+.access-invite-fields input,.access-invite-fields select{width:100%;min-height:46px}
+.access-invite-actions .primary-button{min-height:46px;padding-inline:20px}
+.access-invite-footnote{margin:0;color:#8994a8;font-size:11px;line-height:1.5}
+.is-spinning{animation:access-invitation-spin .9s linear infinite}
+@keyframes access-invitation-spin{to{transform:rotate(360deg)}}
 .no-access-page{display:grid;min-height:100vh;place-items:center;padding:24px;background:#f6f7fb}
 .no-access-card{display:grid;justify-items:center;gap:14px;width:min(100%,520px);padding:40px 32px;border:1px solid #e4e9f1;border-radius:20px;background:#fff;text-align:center;box-shadow:0 16px 48px #172b4d0b}
 .no-access-card h1{margin:0;color:#172b4d;font-size:28px}
 .no-access-card>p:not(.eyebrow){margin:0 0 8px;color:#77869e;line-height:1.65}
 .no-access-icon{display:grid;place-items:center;width:56px;height:56px;border-radius:17px;background:#f0edff;color:#765ddd}
 @media(max-width:760px){.settings-header-actions{justify-content:flex-start;width:100%}.settings-header-actions>*{flex:1;justify-content:center}.access-panel{padding:17px}.access-panel-heading{align-items:flex-start;flex-wrap:wrap}.access-panel-heading>.access-count{margin-left:58px}.access-role-summary,.access-member-summary{gap:10px;padding:13px}.access-role-copy small{max-width:38ch}.access-role-summary>.access-count,.access-member-summary>.access-count{font-size:11px;padding:6px 8px}.access-permission-groups{grid-template-columns:1fr}.access-permission-options{grid-template-columns:repeat(2,minmax(0,1fr))}.access-member-summary{flex-wrap:wrap}.access-member-copy{flex-basis:calc(100% - 55px)}.access-member-summary>.access-count{margin-left:50px}.access-edit-button{margin-left:auto}.access-editor-footer{align-items:stretch;flex-direction:column}.access-editor-footer .primary-button{justify-content:center}.access-member-controls,.access-invite-fields{grid-template-columns:1fr}.invite-link-box{align-items:stretch;flex-direction:column}.invite-link-box .secondary-button{justify-content:center}}
+@media(max-width:600px){.access-pending-invitations{padding:12px}.access-pending-heading{align-items:flex-start;flex-direction:column}.access-refresh-invitations{align-self:flex-start}.access-pending-row{align-items:flex-start;flex-wrap:wrap}.access-pending-copy{flex-basis:calc(100% - 50px)}.access-revoke-button{margin-left:48px}.access-pending-confirm{width:100%;max-width:none;margin-left:0}.access-pending-confirm>div{justify-content:stretch}.access-pending-confirm>div>*{flex:1}.access-invite-actions .primary-button{justify-content:center;width:100%}}
 /* Ficha individual de EPI: leitura em tela e impressão A4. */
 .employee-epi-print{margin-bottom:22px;padding:22px;border:1px solid #e7eaf1;border-radius:12px;background:#fff}
 .employee-epi-header{display:flex;align-items:center;justify-content:space-between;gap:18px;padding-bottom:16px;border-bottom:2px solid #e4e8ef}
