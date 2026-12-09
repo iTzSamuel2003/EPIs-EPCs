@@ -1,25 +1,17 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "@supabase/supabase-js";
-
-const productionOrigin = "https://epis-epcs.vercel.app";
-const allowedOrigins = new Set([productionOrigin, "http://localhost:3000", "http://127.0.0.1:3000"]);
+import {
+  isAllowedSignatureOrigin,
+  PRODUCTION_SIGNATURE_ORIGIN,
+  signatureCorsHeaders,
+} from "../_shared/term-signature-cors.mjs";
 const maxLinksPerHour = 12;
 const attempts = new Map<string, { count: number; resetAt: number }>();
-
-function corsHeaders(origin: string | null) {
-  const allowedOrigin = origin && allowedOrigins.has(origin) ? origin : productionOrigin;
-  return {
-    "Access-Control-Allow-Origin": allowedOrigin,
-    "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
-    "Access-Control-Allow-Methods": "POST, OPTIONS",
-    "Vary": "Origin",
-  };
-}
 
 function respond(body: unknown, status = 200, origin: string | null = null) {
   return new Response(JSON.stringify(body), {
     status,
-    headers: { ...corsHeaders(origin), "Content-Type": "application/json", "Cache-Control": "no-store" },
+    headers: { ...signatureCorsHeaders(origin), "Content-Type": "application/json", "Cache-Control": "no-store" },
   });
 }
 
@@ -216,8 +208,8 @@ async function organizationLifecycleStatus(organizationId: string) {
 
 Deno.serve(async (request) => {
   const origin = request.headers.get("origin");
-  if (origin && !allowedOrigins.has(origin)) return respond({ error: "Origem não autorizada." }, 403, origin);
-  if (request.method === "OPTIONS") return new Response("ok", { headers: corsHeaders(origin) });
+  if (!isAllowedSignatureOrigin(origin)) return respond({ error: "Origem não autorizada." }, 403, origin);
+  if (request.method === "OPTIONS") return new Response("ok", { headers: signatureCorsHeaders(origin) });
   if (request.method !== "POST") return respond({ error: "Método não permitido." }, 405, origin);
   if (!supabaseUrl || !publishableKey || !serviceKey) return respond({ error: "Configuração do serviço indisponível." }, 500, origin);
 
@@ -407,7 +399,7 @@ Deno.serve(async (request) => {
       await admin.from("term_signature_links").update({ revoked_at: new Date().toISOString() }).eq("id", link.id);
       return respond({ error: "Não foi possível preparar o link da testemunha." }, 500, origin);
     }
-    const safeOrigin = origin && allowedOrigins.has(origin) ? origin : productionOrigin;
+    const safeOrigin = origin && isAllowedSignatureOrigin(origin) ? origin : PRODUCTION_SIGNATURE_ORIGIN;
     return respond({
       id: link.id,
       url: `${safeOrigin}/assinar/${token}`,
@@ -492,7 +484,7 @@ Deno.serve(async (request) => {
       await admin.from("term_signature_links").update({ revoked_at: new Date().toISOString() }).eq("id", link.id);
       return respond({ error: "Não foi possível preparar o link de autorização." }, 500, origin);
     }
-    const safeOrigin = origin && allowedOrigins.has(origin) ? origin : productionOrigin;
+    const safeOrigin = origin && isAllowedSignatureOrigin(origin) ? origin : PRODUCTION_SIGNATURE_ORIGIN;
     return respond({
       url: `${safeOrigin}/assinar/${token}`,
       expires_at: link.expires_at,
@@ -572,7 +564,7 @@ Deno.serve(async (request) => {
     return respond({ error: "Não foi possível preparar o link de assinatura." }, 500, origin);
   }
 
-  const safeOrigin = origin && allowedOrigins.has(origin) ? origin : productionOrigin;
+  const safeOrigin = origin && isAllowedSignatureOrigin(origin) ? origin : PRODUCTION_SIGNATURE_ORIGIN;
   const result: Record<string, unknown> = {
     url: `${safeOrigin}/assinar/${token}`,
     expires_at: link.expires_at,

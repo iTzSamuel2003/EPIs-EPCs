@@ -2,10 +2,9 @@ import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "@supabase/supabase-js";
 import { PDFDocument, PDFImage, StandardFonts, rgb } from "pdf-lib";
 import { normalizeOptionalEmployeeStatement } from "../_shared/employee-statement.ts";
+import { isAllowedSignatureOrigin, signatureCorsHeaders } from "../_shared/term-signature-cors.mjs";
 import { resolveOrganizationFichaPalette } from "../../../src/lib/organization-ficha-palette.mjs";
 
-const productionOrigin = "https://epis-epcs.vercel.app";
-const allowedOrigins = new Set([productionOrigin, "http://localhost:3000", "http://127.0.0.1:3000"]);
 const maxRequestBytes = 800_000;
 const attempts = new Map<string, { count: number; resetAt: number }>();
 const reasonLabels: Record<string, string> = {
@@ -52,20 +51,10 @@ type Snapshot = {
   items: Array<Record<string, unknown>>;
 };
 
-function corsHeaders(origin: string | null) {
-  const allowedOrigin = origin && allowedOrigins.has(origin) ? origin : productionOrigin;
-  return {
-    "Access-Control-Allow-Origin": allowedOrigin,
-    "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
-    "Access-Control-Allow-Methods": "POST, OPTIONS",
-    "Vary": "Origin",
-  };
-}
-
 function respond(body: unknown, status = 200, origin: string | null = null) {
   return new Response(JSON.stringify(body), {
     status,
-    headers: { ...corsHeaders(origin), "Content-Type": "application/json", "Cache-Control": "no-store" },
+    headers: { ...signatureCorsHeaders(origin), "Content-Type": "application/json", "Cache-Control": "no-store" },
   });
 }
 
@@ -1167,8 +1156,8 @@ async function organizationIsActive(organizationId: string) {
 
 Deno.serve(async (request) => {
   const origin = request.headers.get("origin");
-  if (origin && !allowedOrigins.has(origin)) return respond({ error: "Origem não autorizada." }, 403, origin);
-  if (request.method === "OPTIONS") return new Response("ok", { headers: corsHeaders(origin) });
+  if (!isAllowedSignatureOrigin(origin)) return respond({ error: "Origem não autorizada." }, 403, origin);
+  if (request.method === "OPTIONS") return new Response("ok", { headers: signatureCorsHeaders(origin) });
   if (request.method !== "POST") return respond({ error: "Método não permitido." }, 405, origin);
   if (!supabaseUrl || !serviceKey) return respond({ error: "Configuração do serviço indisponível." }, 500, origin);
   const contentLength = Number(request.headers.get("content-length") ?? 0);
