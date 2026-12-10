@@ -32,6 +32,21 @@ function createPublicClient() {
   });
 }
 
+function getSafeAuthErrorDetails(error: unknown) {
+  const candidate = error && typeof error === "object"
+    ? error as { name?: unknown; code?: unknown; status?: unknown }
+    : {};
+  const safeText = (value: unknown) => typeof value === "string"
+    ? value.replace(/[^a-zA-Z0-9_.-]/g, "").slice(0, 80)
+    : null;
+
+  return {
+    name: safeText(candidate.name),
+    code: safeText(candidate.code),
+    status: typeof candidate.status === "number" ? candidate.status : null,
+  };
+}
+
 async function findUserByEmail(client: SupabaseClient, email: string): Promise<{ user: User | null; failed: boolean }> {
   const perPage = 1000;
   let page = 1;
@@ -89,11 +104,18 @@ export async function POST(request: Request) {
     return Response.json({ error: "Convite inválido, expirado ou revogado." }, { status: 400 });
   }
 
-  const { error: createError } = await adminClient.auth.admin.createUser({
-    email: invitationEmail,
-    password,
-    email_confirm: true,
-  });
+  let createError: { code?: string; status?: number; name?: string } | null = null;
+  try {
+    const result = await adminClient.auth.admin.createUser({
+      email: invitationEmail,
+      password,
+      email_confirm: true,
+    });
+    createError = result.error;
+  } catch (error) {
+    console.error("organization_invitation_signup_create_user_failed", getSafeAuthErrorDetails(error));
+    return Response.json({ error: "Não foi possível criar o acesso. Tente novamente." }, { status: 500 });
+  }
   if (!createError) return Response.json({ created: true, email: invitationEmail });
 
   if (createError.code === "weak_password" || createError.code === "validation_failed") {
@@ -103,6 +125,7 @@ export async function POST(request: Request) {
     return Response.json({ error: "Muitas tentativas. Aguarde um pouco e tente novamente." }, { status: 429 });
   }
   if (createError.code !== "email_exists" && createError.code !== "user_already_exists") {
+    console.error("organization_invitation_signup_create_user_failed", getSafeAuthErrorDetails(createError));
     return Response.json({ error: "Não foi possível criar o acesso. Tente novamente." }, { status: 500 });
   }
 
