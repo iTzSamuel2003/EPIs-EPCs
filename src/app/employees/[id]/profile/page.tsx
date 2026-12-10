@@ -1,7 +1,7 @@
 "use client";
 
 import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
-import { ArrowLeft, Ban, Check, Copy, Mail, MessageCircle, Save, Send, X } from "lucide-react";
+import { ArrowLeft, Ban, Check, ClipboardList, Copy, Mail, MessageCircle, PackageCheck, Save, Send, X } from "lucide-react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
@@ -10,29 +10,39 @@ import { friendlyError } from "@/lib/ui-feedback";
 import { EmployeeNavigation } from "@/components/employee-navigation";
 import { FeedbackMessage } from "@/components/feedback-message";
 import { useCurrentUser } from "@/components/app-shell";
+import { TermDocumentActions } from "@/components/term-document-actions";
 
 type Profile = { shirt_size: string; pants_size: string; shoe_size: string; helmet_size: string; glove_size: string; uniform_notes: string; completed_by_employee: boolean };
 type MeasurementRequest = { token: string; expires_at: string; completed_at: string | null };
+type TstEmployee = { registration: string | null; full_name: string; job_title: string | null; function_name: string | null; function_classification: string | null; department: string | null; unit: string | null };
+type TstDeliveryItem = { id: string; name: string; unit: string; type: string; variant: string; quantity: number; returned: number; expectedReplacementAt: string | null };
+type TstDeliverySheet = { id: string; deliveredAt: string | null; reason: string | null; termFilePath: string | null; termSignedAt: string | null; items: TstDeliveryItem[] };
 const emptyProfile: Profile = { shirt_size: "", pants_size: "", shoe_size: "", helmet_size: "", glove_size: "", uniform_notes: "", completed_by_employee: false };
+const deliveryReasonLabels: Record<string, string> = { admission: "Admissão", periodic_change: "Troca periódica", damaged: "Equipamento danificado", lost: "Equipamento perdido", role_change: "Alteração de função", replacement: "Substituição", other: "Outro" };
 
 export default function EmployeeProfilePage() {
   const { id } = useParams<{ id: string }>();
   const { role } = useCurrentUser();
   const isTst = role === "tst";
   const [name, setName] = useState(""); const [profile, setProfile] = useState<Profile>(emptyProfile); const [request, setRequest] = useState<MeasurementRequest | null>(null); const [loading, setLoading] = useState(true); const [saving, setSaving] = useState(false); const [sharing, setSharing] = useState(false); const [error, setError] = useState(""); const [success, setSuccess] = useState(""); const [confirmingRevoke, setConfirmingRevoke] = useState(false);
+  const [tstEmployee, setTstEmployee] = useState<TstEmployee | null>(null); const [tstDeliverySheets, setTstDeliverySheets] = useState<TstDeliverySheet[]>([]); const [tstDeliveryError, setTstDeliveryError] = useState("");
   const loadVersion = useRef(0);
   const mountedRef = useRef(true);
   const load = useCallback(async () => {
     const version = ++loadVersion.current;
-    setLoading(true); setError(""); setSuccess("");
+    setLoading(true); setError(""); setSuccess(""); setTstDeliveryError(""); setTstEmployee(null); setTstDeliverySheets([]);
     try {
       const supabase = createClient();
       if (isTst) {
-        const { data, error: directoryError } = await supabase.rpc("get_tst_employee_directory", { p_employee_id: id });
+        const [{ data, error: directoryError }, { data: deliveryData, error: deliveryError }] = await Promise.all([
+          supabase.rpc("get_tst_employee_directory", { p_employee_id: id }),
+          supabase.from("delivery_items").select("id,quantity,expected_replacement_at,materials(name,unit,type),variant:material_variants(name,size),deliveries!inner(id,delivered_at,reason,term_file_path,term_signature_method,term_signed_at,employee_id),return_items(quantity)").eq("deliveries.employee_id", id).order("created_at", { ascending: false }),
+        ]);
         if (!mountedRef.current || version !== loadVersion.current) return;
         const employee = data?.[0];
         if (directoryError || !employee) { setError(friendlyError(directoryError, "Funcionário não encontrado nas suas bases.")); return; }
         setName(employee.full_name);
+        setTstEmployee(employee as TstEmployee);
         setProfile({
           ...emptyProfile,
           shirt_size: employee.shirt_size ?? "",
@@ -42,6 +52,33 @@ export default function EmployeeProfilePage() {
           glove_size: employee.glove_size ?? "",
         });
         setRequest(null);
+        if (deliveryError) {
+          setTstDeliveryError(friendlyError(deliveryError, "Não foi possível carregar os materiais e fichas deste funcionário."));
+          return;
+        }
+        const sheetsById = new Map<string, TstDeliverySheet>();
+        ((deliveryData ?? []) as Array<Record<string, unknown>>).forEach((row) => {
+          const deliveryValue = row.deliveries;
+          const delivery = (Array.isArray(deliveryValue) ? deliveryValue[0] : deliveryValue) as Record<string, unknown> | null;
+          if (!delivery?.id) return;
+          const sheetId = String(delivery.id);
+          let sheet = sheetsById.get(sheetId);
+          if (!sheet) {
+            sheet = { id: sheetId, deliveredAt: delivery.delivered_at as string | null, reason: delivery.reason as string | null, termFilePath: delivery.term_file_path as string | null, termSignedAt: delivery.term_signed_at as string | null, items: [] };
+            sheetsById.set(sheetId, sheet);
+          }
+          const materialValue = row.materials;
+          const material = (Array.isArray(materialValue) ? materialValue[0] : materialValue) as { name?: string; unit?: string; type?: string } | null;
+          const variantValue = row.variant;
+          const variant = (Array.isArray(variantValue) ? variantValue[0] : variantValue) as { name?: string; size?: string | null } | null;
+          const returned = ((row.return_items ?? []) as Array<{ quantity?: number }>).reduce((total, item) => total + Number(item.quantity ?? 0), 0);
+          sheet.items.push({
+            id: String(row.id), name: material?.name || "Material", unit: material?.unit || "un.", type: material?.type || "",
+            variant: variant?.size || variant?.name || "", quantity: Number(row.quantity ?? 0), returned,
+            expectedReplacementAt: row.expected_replacement_at as string | null,
+          });
+        });
+        setTstDeliverySheets([...sheetsById.values()].sort((a, b) => (b.deliveredAt ?? "").localeCompare(a.deliveredAt ?? "")));
         return;
       }
       const [{ data: employee, error: employeeError }, { data: profileData, error: profileDataError }, { data: requestData, error: requestError }] = await Promise.all([
@@ -57,6 +94,7 @@ export default function EmployeeProfilePage() {
     }
   }, [id, isTst]);
   useEffect(() => { mountedRef.current = true; void load(); return () => { mountedRef.current = false; }; }, [load]);
+  const tstCurrentItems = tstDeliverySheets.flatMap((sheet) => sheet.items.map((item) => ({ ...item, deliveredAt: sheet.deliveredAt }))).filter((item) => item.quantity > item.returned);
   function update(field: keyof Profile, value: string | boolean) { setProfile((current) => ({ ...current, [field]: value })); }
   async function saveProfile(event: FormEvent) {
     event.preventDefault();
@@ -116,7 +154,7 @@ export default function EmployeeProfilePage() {
   if (error && !name) return <main className="module-shell"><section className="panel runtime-error-card"><FeedbackMessage onRetry={() => void load()}>{error}</FeedbackMessage></section><Link className="secondary-button" href="/employees"><ArrowLeft size={16} /> Funcionários</Link></main>;
   return <main className="module-shell">
     <header className="module-header">
-      <div><Link className="employee-back-link" href="/employees"><ArrowLeft size={14} /> Funcionários</Link><p className="eyebrow">PERFIL DO COLABORADOR</p><h1>Medidas</h1><p className="module-subtitle">Dados usados automaticamente na ficha de materiais de {name}.</p></div>
+      <div><Link className="employee-back-link" href="/employees"><ArrowLeft size={14} /> Funcionários</Link><p className="eyebrow">PERFIL DO COLABORADOR</p><h1>{isTst ? name || "Ficha do funcionário" : "Medidas"}</h1><p className="module-subtitle">{isTst ? "Materiais sob responsabilidade e fichas de entrega nas bases atribuídas." : `Dados usados automaticamente na ficha de materiais de ${name}.`}</p>{isTst && tstEmployee && <p className="tst-employee-summary">{tstEmployee.registration ? `Matrícula ${tstEmployee.registration} · ` : ""}{tstEmployee.job_title || tstEmployee.function_name || "Função não informada"}{tstEmployee.function_classification ? ` · Classe ${tstEmployee.function_classification}` : ""}{tstEmployee.department ? ` · ${tstEmployee.department}` : ""}{tstEmployee.unit ? ` · ${tstEmployee.unit}` : ""}</p>}</div>
       {!isTst && <div className="employee-header-tools"><EmployeeNavigation id={id} current="profile" /></div>}
     </header>
     {success && <div className="feedback success-feedback"><Check size={17} /> {success}</div>}
@@ -141,6 +179,20 @@ export default function EmployeeProfilePage() {
         <div className="modal-actions"><button className="primary-button" disabled={saving}>{saving ? "Salvando..." : "Salvar medidas"}<Save size={16} /></button></div>
       </form>}
     </section>
+    {isTst && <>
+      <section className="panel tst-employee-assets-panel">
+        <div className="tst-employee-panel-heading"><span className="tst-employee-panel-icon"><PackageCheck size={18} /></span><div><h2>Materiais atualmente com o colaborador</h2><p>{tstCurrentItems.length} item(ns) em posse, considerando as devoluções registradas.</p></div></div>
+        {tstDeliveryError ? <FeedbackMessage>{tstDeliveryError}</FeedbackMessage> : tstCurrentItems.length ? <div className="tst-employee-assets-list">{tstCurrentItems.map((item) => <article key={item.id}><div><strong>{item.name}</strong><span>{[item.type, item.variant ? `Tamanho ${item.variant}` : ""].filter(Boolean).join(" · ")}</span><small>Entregue em {item.deliveredAt ? new Date(`${item.deliveredAt.slice(0, 10)}T00:00:00`).toLocaleDateString("pt-BR") : "data não informada"}{item.expectedReplacementAt ? ` · previsão de troca ${new Date(`${item.expectedReplacementAt.slice(0, 10)}T00:00:00`).toLocaleDateString("pt-BR")}` : ""}</small></div><strong className="tst-employee-quantity">{item.quantity - item.returned} {item.unit}</strong></article>)}</div> : <div className="empty-state"><PackageCheck size={25} /><strong>Nenhum material em posse</strong><span>As entregas assinadas e as devoluções registradas atualizam esta lista.</span></div>}
+      </section>
+      <section className="panel tst-employee-sheets-panel">
+        <div className="tst-employee-panel-heading"><span className="tst-employee-panel-icon"><ClipboardList size={18} /></span><div><h2>Fichas de entrega</h2><p>Histórico de materiais entregues, situação da assinatura e documentos disponíveis.</p></div></div>
+        {tstDeliveryError ? <FeedbackMessage>{tstDeliveryError}</FeedbackMessage> : tstDeliverySheets.length ? <div className="tst-employee-sheets-list">{tstDeliverySheets.map((sheet) => <article key={sheet.id}>
+          <header><div><strong>Entrega de {sheet.deliveredAt ? new Date(`${sheet.deliveredAt.slice(0, 10)}T00:00:00`).toLocaleDateString("pt-BR") : "data não informada"}</strong><span>{deliveryReasonLabels[sheet.reason ?? ""] || sheet.reason || "Entrega de materiais"}</span></div><span className={`status-pill ${sheet.termSignedAt ? "success" : "warning"}`}>{sheet.termSignedAt ? "Assinada" : "Aguardando assinatura"}</span></header>
+          <ul>{sheet.items.map((item) => <li key={item.id}><span>{item.name}{item.variant ? ` · Tamanho ${item.variant}` : ""}</span><strong>{item.quantity} {item.unit}</strong></li>)}</ul>
+          {sheet.termFilePath ? <TermDocumentActions path={sheet.termFilePath} employeeName={name} /> : <small className="tst-employee-no-document">{sheet.termSignedAt ? "Documento assinado indisponível." : "O documento ficará disponível após a assinatura."}</small>}
+        </article>)}</div> : <div className="empty-state"><ClipboardList size={25} /><strong>Nenhuma ficha de entrega</strong><span>As fichas aparecerão depois que houver entregas registradas.</span></div>}
+      </section>
+    </>}
     
   </main>;
 }

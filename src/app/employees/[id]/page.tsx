@@ -93,14 +93,36 @@ function replacementStatus(value: string | null) {
 
 function EmployeeTermActions({ children }: { children: ReactNode }) {
   const [open, setOpen] = useState(false);
+  const [placement, setPlacement] = useState<"top" | "bottom">("bottom");
+  const [maxHeight, setMaxHeight] = useState<number>();
   const menuRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!open) return;
     const closeWhenOutside = (event: MouseEvent) => { if (menuRef.current && !menuRef.current.contains(event.target as Node)) setOpen(false); };
     document.addEventListener("mousedown", closeWhenOutside);
     return () => document.removeEventListener("mousedown", closeWhenOutside);
   }, [open]);
-  return <div className="employee-term-menu" ref={menuRef}><button type="button" className="action-button employee-term-menu-trigger" onClick={() => setOpen((current) => !current)} aria-expanded={open}>Ações do termo</button>{open && <div className="employee-term-menu-panel">{children}</div>}</div>;
+  useEffect(() => {
+    if (!open) return;
+    const positionMenu = () => {
+      const trigger = triggerRef.current?.getBoundingClientRect();
+      const panel = panelRef.current;
+      if (!trigger || !panel) return;
+      const below = window.innerHeight - trigger.bottom;
+      const above = trigger.top;
+      const nextPlacement = above > below ? "top" : "bottom";
+      const available = Math.max(96, Math.min(window.innerHeight * 0.65, (nextPlacement === "top" ? above : below) - 16));
+      setPlacement(nextPlacement);
+      setMaxHeight(available);
+    };
+    positionMenu();
+    window.addEventListener("resize", positionMenu);
+    window.addEventListener("scroll", positionMenu, true);
+    return () => { window.removeEventListener("resize", positionMenu); window.removeEventListener("scroll", positionMenu, true); };
+  }, [open]);
+  return <div className="employee-term-menu" ref={menuRef}><button ref={triggerRef} type="button" className="action-button employee-term-menu-trigger" onClick={() => setOpen((current) => !current)} aria-expanded={open} aria-haspopup="true">Ações do termo</button>{open && <div ref={panelRef} className="employee-term-menu-panel" data-placement={placement} style={maxHeight ? { maxHeight } : undefined}>{children}</div>}</div>;
 }
 
 export default function EmployeeMaterialsPage() {
