@@ -1,9 +1,10 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "@supabase/supabase-js";
 
-const productionOrigin = "https://epis-epcs.vercel.app";
+const productionOrigin = "https://episplus.com.br";
 const allowedOrigins = new Set([
   productionOrigin,
+  "https://www.episplus.com.br",
   "http://localhost:3000",
   "http://127.0.0.1:3000",
 ]);

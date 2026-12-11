@@ -6,8 +6,10 @@ import {
   isMeasurementToken,
 } from "../_shared/employee-portal-security.ts";
 
+const productionOrigin = "https://episplus.com.br";
 const allowedOrigins = new Set([
-  "https://epis-epcs.vercel.app",
+  productionOrigin,
+  "https://www.episplus.com.br",
   "http://localhost:3000",
 ]);
 const supabaseUrl = Deno.env.get("SUPABASE_URL") ?? "";
@@ -18,7 +20,7 @@ function corsHeaders(origin: string | null) {
   return {
     "Access-Control-Allow-Origin": origin && allowedOrigins.has(origin)
       ? origin
-      : "https://epis-epcs.vercel.app",
+      : productionOrigin,
     "Access-Control-Allow-Headers":
       "authorization, x-client-info, apikey, content-type",
     "Access-Control-Allow-Methods": "POST, OPTIONS",

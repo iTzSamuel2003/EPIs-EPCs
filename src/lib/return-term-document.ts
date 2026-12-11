@@ -143,6 +143,7 @@ async function loadLogoDataUrl(url?: string | null) {
 }
 
 export async function createReturnTermDocument(data: ReturnTermData): Promise<jsPDF> {
+  if (!data.organization.name.trim()) throw new Error("O nome oficial da organização é obrigatório para gerar a ficha.");
   const { jsPDF } = await import("jspdf");
   const doc = new jsPDF({ unit: "mm", format: "a4", compress: true });
   const pageWidth = doc.internal.pageSize.getWidth();

@@ -22,7 +22,7 @@ function isValidDateValue(value: string) { if (!/^\d{4}-\d{2}-\d{2}$/.test(value
 
 export default function ReturnsPage() {
   const [retryKey, setRetryKey] = useState(0);
-  const [organization, setOrganization] = useState<ReturnTermOrganization>({ name: "EPIS+" });
+  const [organization, setOrganization] = useState<ReturnTermOrganization>({ name: "" });
   const [activeReturnId, setActiveReturnId] = useState(""); const [activeSignatureLink, setActiveSignatureLink] = useState<ReturnSignatureLink | null>(null); const [signatureLinkLoading, setSignatureLinkLoading] = useState(false); const [signatureLinkError, setSignatureLinkError] = useState(""); const [copyFeedback, setCopyFeedback] = useState("");
   const [employees, setEmployees] = useState<Employee[]>([]); const [items, setItems] = useState<DeliveredItem[]>([]); const [employeeId, setEmployeeId] = useState(""); const [employeeQuery, setEmployeeQuery] = useState(""); const [suggestionsOpen, setSuggestionsOpen] = useState(false); const [selectedIds, setSelectedIds] = useState<string[]>([]); const [lines, setLines] = useState<Record<string, ReturnLine>>({}); const [returnedAt, setReturnedAt] = useState(localDateValue()); const [responsibleName, setResponsibleName] = useState(""); const [notes, setNotes] = useState(""); const [photoFiles, setPhotoFiles] = useState<File[]>([]); const [loading, setLoading] = useState(true); const [saving, setSaving] = useState(false); const [error, setError] = useState(""); const [success, setSuccess] = useState("");
   const loadRequestRef = useRef(0);
@@ -121,6 +121,11 @@ export default function ReturnsPage() {
   async function generateSignatureLink(returnId: string): Promise<string | null> {
     setSignatureLinkLoading(true);
     setSignatureLinkError("");
+    if (!organization.name.trim()) {
+      setSignatureLinkError("O nome oficial da organização não foi carregado. Atualize a página antes de gerar o link.");
+      setSignatureLinkLoading(false);
+      return null;
+    }
     setCopyFeedback("");
     try {
       const { data, error: invokeError } = await createClient().functions.invoke("create-term-signature-link", { body: { record_type: "return", record_id: returnId } });
@@ -154,6 +159,7 @@ export default function ReturnsPage() {
     if (saving || submitLockRef.current) return;
     setError(""); setSuccess("");
     const selected = employeeItems.filter((item) => selectedIds.includes(item.id));
+    if (!organization.name.trim()) { setError("O nome oficial da organização não foi carregado. Atualize a página antes de registrar a devolução."); return; }
     if (!employeeId || !selected.length) { setError("Selecione o funcionário e pelo menos um material."); return; }
     if (!isValidDateValue(returnedAt)) { setError("Informe uma data de devolução válida."); return; }
     const selectedLines = selected.map((item) => lines[item.id]);

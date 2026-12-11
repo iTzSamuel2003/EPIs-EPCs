@@ -245,6 +245,10 @@ export default function EmployeeMaterialsPage() {
   const safeFileName = (value: string) => value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
 
   async function printEpiSheet() {
+    if (!employee?.organization?.name?.trim()) {
+      setError("O nome oficial da organização não foi carregado. Atualize a página antes de imprimir a ficha.");
+      return;
+    }
     const logos = Array.from(document.querySelectorAll<HTMLImageElement>(".employee-epi-brand img"));
     await Promise.all(logos.map((logo) => logo.decode().catch(() => undefined)));
     window.print();
@@ -253,10 +257,15 @@ export default function EmployeeMaterialsPage() {
   async function printDeliveryTerm(sheet: (typeof deliverySheets)[number]) {
     if (!employee) return;
     const organization = employee.organization;
+    const organizationName = organization?.name?.trim();
+    if (!organizationName) {
+      setError("O nome oficial da organização não foi carregado. Atualize a página antes de imprimir a ficha.");
+      return;
+    }
     const snapshot: DeliveryTermSnapshot = {
       type: "delivery",
       pre_delivery_signature: false,
-      organization_name: organization?.name || "DSX",
+      organization_name: organizationName,
       organization_logo_url: organization?.logo_url,
       organization_cnpj: organization?.cnpj,
       organization_address: organization?.address,
@@ -416,7 +425,7 @@ export default function EmployeeMaterialsPage() {
   if (error || !employee) return <main className="module-shell"><section className="panel runtime-error-card"><FeedbackMessage onRetry={() => window.location.reload()}>{error || "Funcionário não encontrado."}</FeedbackMessage></section><Link className="secondary-button" href="/employees"><ArrowLeft size={16} /> Funcionários</Link></main>;
 
   const organization = employee.organization;
-  const companyName = organization?.name || "DSX";
+  const companyName = organization?.name?.trim() || "Nome da organização não configurado";
   const isDsx = companyName.toLocaleUpperCase("pt-BR").includes("DSX");
   const companyAddress = organization?.address || (isDsx ? "Rua Harrison de Figueiredo, 132, Jd. Sta. Maria, 79833-552, Dourados-MS" : "");
   const companyPhone = organization?.phone || (isDsx ? "+55 67 3425-2324" : "");

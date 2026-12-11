@@ -29,7 +29,7 @@ Deno.test("uses the gateway-provided client IP", () => {
   );
 
   assertEquals(
-    getTrustedEmployeePortalIp(request, "https://epis-epcs.vercel.app"),
+    getTrustedEmployeePortalIp(request, "https://episplus.com.br"),
     "203.0.113.14",
   );
 });
@@ -43,7 +43,7 @@ Deno.test("does not trust a caller-supplied forwarded IP", () => {
   );
 
   assertThrows(
-    () => getTrustedEmployeePortalIp(request, "https://epis-epcs.vercel.app"),
+    () => getTrustedEmployeePortalIp(request, "https://episplus.com.br"),
     Error,
     "EMPLOYEE_PORTAL_IP_UNAVAILABLE",
   );
@@ -59,7 +59,7 @@ Deno.test("allows a fixed local IP only for the local portal origin", () => {
     "127.0.0.1",
   );
   assertThrows(
-    () => getTrustedEmployeePortalIp(request, "https://epis-epcs.vercel.app"),
+    () => getTrustedEmployeePortalIp(request, "https://episplus.com.br"),
     Error,
     "EMPLOYEE_PORTAL_IP_UNAVAILABLE",
   );

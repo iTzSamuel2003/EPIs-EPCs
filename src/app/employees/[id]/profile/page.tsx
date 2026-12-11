@@ -149,7 +149,7 @@ export default function EmployeeProfilePage() {
     }
   }
   async function copyLink() { if (!shareLink) return; try { await navigator.clipboard.writeText(shareLink); setSuccess("Link copiado para a área de transferência."); } catch { setError("N\u00e3o foi poss\u00edvel copiar o link. Copie-o manualmente no campo abaixo."); } }
-  const publicBaseUrl = (process.env.NEXT_PUBLIC_APP_URL ?? "https://epis-epcs.vercel.app").replace(/\/$/, ""); const shareLink = !request ? "" : `${publicBaseUrl}/medidas/${request.token}`; const shareMessage = `Olá, ${name}! Preencha suas medidas de uniforme e equipamentos neste link: ${shareLink}`;
+  const publicBaseUrl = "https://episplus.com.br"; const shareLink = !request ? "" : `${publicBaseUrl}/medidas/${request.token}`; const shareMessage = `Olá, ${name}! Preencha suas medidas de uniforme e equipamentos neste link: ${shareLink}`;
   if (loading) return <main className="module-shell"><div className="module-loading">Carregando perfil...</div></main>;
   if (error && !name) return <main className="module-shell"><section className="panel runtime-error-card"><FeedbackMessage onRetry={() => void load()}>{error}</FeedbackMessage></section><Link className="secondary-button" href="/employees"><ArrowLeft size={16} /> Funcionários</Link></main>;
   return <main className="module-shell">

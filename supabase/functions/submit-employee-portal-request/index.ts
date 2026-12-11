@@ -6,10 +6,11 @@ import {
   isOrganizationActive,
 } from "../_shared/employee-portal-security.ts";
 
-const allowedOrigins = new Set(["https://epis-epcs.vercel.app", "http://localhost:3000"]);
+const productionOrigin = "https://episplus.com.br";
+const allowedOrigins = new Set([productionOrigin, "https://www.episplus.com.br", "http://localhost:3000"]);
 
 function corsHeaders(origin: string | null) {
-  const allowedOrigin = origin && allowedOrigins.has(origin) ? origin : "https://epis-epcs.vercel.app";
+  const allowedOrigin = origin && allowedOrigins.has(origin) ? origin : productionOrigin;
   return {
   "Access-Control-Allow-Origin": allowedOrigin,
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",

@@ -53,7 +53,7 @@ function normalizeItem(item: ReturnSignatureItem): ReturnTermItem {
 }
 const hasOccurrence = (items: ReturnTermItem[]) => items.some((item) => item.incident_type && item.incident_type !== "normal");
 
-export function ReturnSignatureModal({ returnId, employee, employeeName, employeeCpf, employeeRegistration, organization, responsibleName, returnedAt, reason, notes, items, currentPath, onComplete }: ReturnSignatureModalProps) {
+export function ReturnSignatureModal({ returnId, employee, employeeName, employeeCpf, employeeRegistration, responsibleName, returnedAt, reason, notes, items, currentPath, onComplete }: ReturnSignatureModalProps) {
   const signer = employee ?? { name: employeeName || "Colaborador", cpf: employeeCpf || "", registration: employeeRegistration || null };
   const termItems = items.map(normalizeItem);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -144,12 +144,10 @@ export function ReturnSignatureModal({ returnId, employee, employeeName, employe
         ? await getCurrentOrganizationProfile(supabase, auth.user.id, auth.user.user_metadata?.full_name)
         : { data: null, error: authError };
       if (profileError || authError || !auth.user || !profile?.organization_id) throw profileError ?? authError ?? new Error("Não foi possível identificar a organização.");
-      let documentOrganization = organization;
-      if (!documentOrganization) {
-        const { data: organizationData, error: organizationError } = await supabase.from("organizations").select("name,logo_url,cnpj,address,phone").eq("id", profile.organization_id).maybeSingle();
-        if (organizationError) throw organizationError;
-        documentOrganization = organizationData as ReturnTermOrganization | null ?? { name: "EPIS+" };
-      }
+      const { data: organizationData, error: organizationError } = await supabase.from("organizations").select("name,logo_url,cnpj,address,phone").eq("id", profile.organization_id).maybeSingle();
+      if (organizationError) throw organizationError;
+      const documentOrganization = organizationData as ReturnTermOrganization | null;
+      if (!documentOrganization?.name?.trim()) throw new Error("O nome oficial da organização não foi carregado. Atualize a página antes de gerar a ficha.");
 
       const signedAt = new Date().toISOString();
       const doc = await createReturnTermDocument({

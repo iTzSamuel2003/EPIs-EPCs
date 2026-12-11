@@ -1,4 +1,4 @@
-const baseUrl = (process.env.PRODUCTION_URL ?? "https://epis-epcs.vercel.app").replace(/\/$/, "");
+const baseUrl = (process.env.PRODUCTION_URL ?? "https://episplus.com.br").replace(/\/$/, "");
 const publicRoutes = new Set(["/login", "/portal", "/reset-password", "/medidas/smoke-token"]);
 const routes = [
   "/", "/audit", "/ca", "/compliance", "/contract-requirements", "/costs",

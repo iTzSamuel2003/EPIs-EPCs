@@ -78,10 +78,12 @@ function date(value: string) {
 }
 
 function buildPrintSnapshot(delivery: Delivery, organization: Organization | null, responsibleName: string): DeliveryTermSnapshot {
+  const organizationName = organization?.name?.trim();
+  if (!organizationName) throw new Error("O nome oficial da organização não foi carregado. Atualize a página antes de imprimir a ficha.");
   return {
     type: "delivery",
     pre_delivery_signature: false,
-    organization_name: organization?.name || "Organização",
+    organization_name: organizationName,
     organization_logo_url: organization?.logo_url,
     organization_cnpj: organization?.cnpj,
     organization_address: organization?.address,

@@ -6,7 +6,7 @@ import { useEffect, useState } from "react";
 import QRCode from "qrcode";
 import jsPDF from "jspdf";
 
-const permanentPortalUrl = "https://epis-epcs.vercel.app/portal";
+const permanentPortalUrl = "https://episplus.com.br/portal";
 
 export default function PortalQrPage() {
   const [qrDataUrl, setQrDataUrl] = useState("");
