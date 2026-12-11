@@ -22,7 +22,7 @@ type FunctionTemplate = { id: string; name: string; contract_scenario: { source_
 type AnnexSetting = { annex_number: string; active: boolean };
 type MaterialContractAnnex = ContractAnnexAssociation & { material_id: string };
 type DeliverySnapshot = DeliveryTermSnapshot;
-type PendingDelivery = { id: string; organization_id: string; employee_id: string; requested_by: string; delivered_at: string; reason: string; notes: string | null; request_items: Array<{ material_id: string; variant_id: string | null; quantity: number; expected_replacement_at: string | null }>; snapshot: DeliverySnapshot | null; status: "pending_signature" | "completed" | "cancelled"; completed_delivery_id: string | null; created_at: string; employee: { full_name: string; registration: string | null } | null };
+type PendingDelivery = { id: string; organization_id: string; employee_id: string; requested_by: string; delivered_at: string; reason: string; notes: string | null; request_items: Array<{ material_id: string; variant_id: string | null; quantity: number; expected_replacement_at: string | null }>; snapshot: DeliverySnapshot | null; status: "pending_signature" | "completed" | "cancelled"; stock_reserved: boolean; completed_delivery_id: string | null; created_at: string; employee: { full_name: string; registration: string | null } | null };
 type PendingLink = { id: string; url: string; expires_at: string; snapshot: DeliverySnapshot };
 const newDeliveryItem = (): DeliveryItem => ({ material_id: "", materialQuery: "", variant_id: "", quantity: "1", expected_replacement_at: "" });
 function calculateReplacementDate(deliveredAt: string, intervalDays: number | null) { if (!deliveredAt || !intervalDays) return ""; const date = new Date(`${deliveredAt}T00:00:00`); date.setDate(date.getDate() + intervalDays); return localDateValue(date); }
@@ -133,7 +133,7 @@ export default function DeliveriesPage() {
       const supabase = createClient();
       const [{ data: authData }, { data, error: loadError }] = await Promise.all([
         supabase.auth.getUser(),
-        supabase.from("pending_deliveries").select("id,organization_id,employee_id,requested_by,delivered_at,reason,notes,request_items,snapshot,status,completed_delivery_id,created_at,employee:employees(full_name,registration)").in("status", ["pending_signature", "completed"]).order("created_at", { ascending: false }).limit(80),
+        supabase.from("pending_deliveries").select("id,organization_id,employee_id,requested_by,delivered_at,reason,notes,request_items,snapshot,status,stock_reserved,completed_delivery_id,created_at,employee:employees(full_name,registration)").in("status", ["pending_signature", "completed"]).order("created_at", { ascending: false }).limit(80),
       ]);
       if (authData.user) setCurrentUserId(authData.user.id);
       if (loadError) { setPendingError(friendlyError(loadError, "Não foi possível carregar as fichas pendentes.")); return; }
@@ -168,7 +168,7 @@ export default function DeliveriesPage() {
       window.removeEventListener("delivery-created", refreshPendingDeliveries);
     };
   }, [refreshPendingDeliveries]);
-  useEffect(() => { const refresh = () => void loadOptions(); const events = ["delivery-created", "return-created", "stock-entry-created", "stock-entry-updated", "stock-entry-deleted"]; events.forEach((eventName) => window.addEventListener(eventName, refresh)); void loadOptions(); return () => { mountedRef.current = false; events.forEach((eventName) => window.removeEventListener(eventName, refresh)); }; }, [loadOptions]);
+  useEffect(() => { const refresh = () => void loadOptions(); const events = ["delivery-created", "stock-reservation-updated", "return-created", "stock-entry-created", "stock-entry-updated", "stock-entry-deleted"]; events.forEach((eventName) => window.addEventListener(eventName, refresh)); void loadOptions(); return () => { mountedRef.current = false; events.forEach((eventName) => window.removeEventListener(eventName, refresh)); }; }, [loadOptions]);
   useEffect(() => { if (!success) return; const timer = window.setTimeout(() => setSuccess(""), 4500); return () => window.clearTimeout(timer); }, [success]);
   function retryLoadOptions() { if (!canRetryLoad && !error) return; setLoading(true); setError(""); void loadOptions(); }
   useEffect(() => {
@@ -320,7 +320,7 @@ export default function DeliveriesPage() {
     setPendingBusyId(pendingId); setPendingError(""); setPendingFeedback("");
     const { error: cancelError } = await createClient().rpc("cancel_pending_delivery", { p_pending_delivery_id: pendingId });
     if (cancelError) setPendingError(friendlyError(cancelError, "Não foi possível cancelar a ficha pendente."));
-    else { setPendingFeedback("Ficha cancelada. Nenhum material foi baixado do estoque."); setActivePendingLink((current) => current?.id === pendingId ? null : current); void refreshPendingDeliveries(); }
+    else { setPendingFeedback("Ficha cancelada. A reserva foi liberada e os materiais voltaram a ficar disponíveis."); setActivePendingLink((current) => current?.id === pendingId ? null : current); window.dispatchEvent(new Event("stock-reservation-updated")); void refreshPendingDeliveries(); }
     setPendingBusyId("");
   }
   async function submit(event: FormEvent) {
@@ -378,17 +378,19 @@ export default function DeliveriesPage() {
         setError(prepareError?.message.includes("Estoque insuficiente") ? "Estoque insuficiente para um dos materiais selecionados." : friendlyError(prepareError, "Não foi possível preparar a ficha para assinatura."));
         return;
       }
+      window.dispatchEvent(new Event("stock-reservation-updated"));
       const pendingKey = String(pendingId);
       const { error: historyFlagError } = await supabase.rpc("enable_pending_delivery_history_entry", { p_pending_delivery_id: pendingKey });
       if (historyFlagError) {
         const { error: cancelError } = await supabase.rpc("cancel_pending_delivery", { p_pending_delivery_id: pendingKey });
-        setError(`${friendlyError(historyFlagError, "Não foi possível registrar a entrega no histórico.")}${cancelError ? " A ficha ficou pendente e precisa ser cancelada manualmente." : " A ficha foi cancelada e nenhum material foi baixado."}`);
+        setError(`${friendlyError(historyFlagError, "Não foi possível registrar a entrega no histórico.")}${cancelError ? " A ficha ficou pendente e precisa ser cancelada manualmente." : " A ficha foi cancelada e a reserva de estoque foi liberada."}`);
         if (cancelError) void refreshPendingDeliveries();
+        else window.dispatchEvent(new Event("stock-reservation-updated"));
         return;
       }
       if (photoFiles.length) pendingPhotosRef.current.set(pendingKey, photoFiles);
       const link = await generatePendingLink(pendingKey);
-      setSuccess(link ? "Recibo gerado. Imprima-o ou envie o link; o colaborador deve assinar no ato do recebimento. O estoque será atualizado após a confirmação." : "Recibo preparado e salvo como pendente. Gere o link na lista abaixo; nenhum material foi baixado do estoque.");
+      setSuccess(link ? "Recibo gerado. Imprima-o ou envie o link. Os materiais ficam reservados enquanto aguardam assinatura; se o link vencer sem assinatura, a ficha será cancelada e o saldo liberado na próxima verificação automática, feita a cada minuto." : "Recibo salvo como pendente e materiais reservados. Gere um link para iniciar o prazo de assinatura ou cancele a ficha para liberar o saldo.");
       setEmployeeId("");
       setEmployeeFunction("");
       setEmployeeQuery("");
@@ -410,8 +412,8 @@ export default function DeliveriesPage() {
     {error && <FeedbackMessage onRetry={canRetryLoad ? retryLoadOptions : undefined}>{error}</FeedbackMessage>}
     {pendingFeedback && <div className="feedback success-feedback pending-signature-feedback" role="status">{pendingFeedback}</div>}
     {pendingError && <FeedbackMessage>{pendingError}</FeedbackMessage>}
-     {activePendingLink && <section ref={activeSignatureRef} className="panel pending-signature-active" tabIndex={-1} aria-label="Link de assinatura gerado"><div><p className="eyebrow">FICHA PRONTA PARA ASSINATURA</p><h2>Envie o link ao colaborador</h2><p>A ficha foi gerada. Compartilhe o link ou imprima o documento; a entrega e a baixa do estoque só serão confirmadas após a assinatura.</p></div><label>Link de assinatura<input value={activePendingLink.url} readOnly onFocus={(event) => event.currentTarget.select()} aria-label="Link de assinatura do colaborador" /></label><small>Uso único · válido até {new Date(activePendingLink.expires_at).toLocaleString("pt-BR")}</small><div className="pending-signature-actions"><button type="button" className="primary-button" onClick={() => void copyPendingLink(activePendingLink.id)}><ClipboardCheck size={15} /> Copiar link para o colaborador</button><button type="button" className="secondary-button" onClick={() => void printDeliverySheet(activePendingLink.snapshot)}>Imprimir ficha para assinatura</button></div></section>}
-    {pendingDeliveries.length > 0 && <section className="panel pending-deliveries-panel"><div className="panel-header"><div><p className="eyebrow">AGUARDANDO CONFIRMAÇÃO</p><h2>Entregas pendentes de recebimento</h2><p>Confirme a assinatura no ato da entrega; o estoque ainda não foi atualizado.</p></div><span className="pending-count">{pendingDeliveries.length}</span></div><div className="pending-delivery-list">{pendingDeliveries.map((pending) => {
+     {activePendingLink && <section ref={activeSignatureRef} className="panel pending-signature-active" tabIndex={-1} aria-label="Link de assinatura gerado"><div><p className="eyebrow">FICHA PRONTA PARA ASSINATURA</p><h2>Envie o link ao colaborador</h2><p>A ficha foi gerada e os materiais estão reservados até a assinatura. Se ninguém assinar, o link vence e a ficha é cancelada; o saldo é liberado na próxima verificação automática, feita a cada minuto.</p></div><label>Link de assinatura<input value={activePendingLink.url} readOnly onFocus={(event) => event.currentTarget.select()} aria-label="Link de assinatura do colaborador" /></label><small>Uso único · válido até {new Date(activePendingLink.expires_at).toLocaleString("pt-BR")}</small><div className="pending-signature-actions"><button type="button" className="primary-button" onClick={() => void copyPendingLink(activePendingLink.id)}><ClipboardCheck size={15} /> Copiar link para o colaborador</button><button type="button" className="secondary-button" onClick={() => void printDeliverySheet(activePendingLink.snapshot)}>Imprimir ficha para assinatura</button></div></section>}
+    {pendingDeliveries.length > 0 && <section className="panel pending-deliveries-panel"><div className="panel-header"><div><p className="eyebrow">AGUARDANDO CONFIRMAÇÃO</p><h2>Entregas pendentes de recebimento</h2><p>Os itens ficam reservados até a assinatura. Se o link vencer, a ficha é cancelada e o saldo liberado na próxima verificação automática, feita a cada minuto.</p></div><span className="pending-count">{pendingDeliveries.length}</span></div><div className="pending-delivery-list">{pendingDeliveries.map((pending) => {
       const employee = pending.employee?.full_name || employees.find((candidate) => candidate.id === pending.employee_id)?.full_name || "Colaborador";
       const canManage = pending.requested_by === currentUserId;
       const itemSummary = pending.request_items.map((request) => {
@@ -419,7 +421,7 @@ export default function DeliveriesPage() {
         const variant = variants.find((candidate) => candidate.id === request.variant_id);
         return `${request.quantity}× ${material?.name || "Material"}${variant ? ` · ${variant.size || variant.name}` : ""}`;
       }).join("; ");
-      return <article className="pending-delivery-card" key={pending.id}><div className="pending-delivery-copy"><strong>{employee}</strong><small>{new Date(`${pending.delivered_at}T12:00:00`).toLocaleDateString("pt-BR")} · {reasons.find(([value]) => value === pending.reason)?.[1] || pending.reason}</small><p>{itemSummary}</p><span className="delivery-term-status pending">Aguardando assinatura · recebimento não registrado</span></div><div className="pending-delivery-actions"><button type="button" className="action-button" onClick={() => void copyPendingLink(pending.id)} disabled={Boolean(pendingBusyId)} aria-busy={pendingLinkBusyId === pending.id}>{pendingLinkBusyId === pending.id ? <><LoaderCircle className="spin" size={14} aria-hidden="true" /> Gerando link...</> : "Copiar link"}</button><button type="button" className="action-button" onClick={() => void printPendingSheet(pending)} disabled={Boolean(pendingBusyId)}>Imprimir ficha para assinatura</button>{canManage && <label className="action-button upload-term-button">{pendingBusyId === pending.id ? "Enviando..." : "Anexar ficha assinada"}<input type="file" accept="application/pdf,image/jpeg,image/png,image/webp" onChange={(event) => void uploadPhysicalSignature(pending, event)} disabled={Boolean(pendingBusyId)} /></label>}{canManage && <button type="button" className="action-button" onClick={() => void cancelPending(pending.id)} disabled={Boolean(pendingBusyId)}>Cancelar ficha</button>}</div></article>;
+      return <article className="pending-delivery-card" key={pending.id}><div className="pending-delivery-copy"><strong>{employee}</strong><small>{new Date(`${pending.delivered_at}T12:00:00`).toLocaleDateString("pt-BR")} · {reasons.find(([value]) => value === pending.reason)?.[1] || pending.reason}</small><p>{itemSummary}</p><span className="delivery-term-status pending">Aguardando assinatura · {pending.stock_reserved ? "saldo reservado" : "ficha anterior sem reserva"}</span></div><div className="pending-delivery-actions"><button type="button" className="action-button" onClick={() => void copyPendingLink(pending.id)} disabled={Boolean(pendingBusyId)} aria-busy={pendingLinkBusyId === pending.id}>{pendingLinkBusyId === pending.id ? <><LoaderCircle className="spin" size={14} aria-hidden="true" /> Gerando link...</> : "Copiar link"}</button><button type="button" className="action-button" onClick={() => void printPendingSheet(pending)} disabled={Boolean(pendingBusyId)}>Imprimir ficha para assinatura</button>{canManage && <label className="action-button upload-term-button">{pendingBusyId === pending.id ? "Enviando..." : "Anexar ficha assinada"}<input type="file" accept="application/pdf,image/jpeg,image/png,image/webp" onChange={(event) => void uploadPhysicalSignature(pending, event)} disabled={Boolean(pendingBusyId)} /></label>}{canManage && <button type="button" className="action-button" onClick={() => void cancelPending(pending.id)} disabled={Boolean(pendingBusyId)}>Cancelar ficha</button>}</div></article>;
     })}</div></section>}
     {printSnapshot && <DeliveryTermPrintSheet snapshot={printSnapshot} />}
     <section className="panel entry-card delivery-card">
