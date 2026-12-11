@@ -139,7 +139,7 @@ export async function POST(request: Request) {
     }
 
     const token = randomBytes(32).toString("hex");
-    const { data: invitationData, error: invitationError } = await supabase.rpc("create_organization_invitation", {
+    const { data: invitationData, error: invitationError } = await supabase.rpc("create_organization_invitation_with_bases", {
       p_email: email,
       p_role: body.role,
       p_page_paths: pagePaths,
