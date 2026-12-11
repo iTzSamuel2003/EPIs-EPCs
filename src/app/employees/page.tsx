@@ -45,7 +45,7 @@ function isValidDateValue(value: string) {
 export default function EmployeesPage() {
   const router = useRouter();
   const { role } = useCurrentUser();
-  const isTst = role === "tst";
+  const isReadOnlyEmployeeViewer = role === "tst" || role === "almoxarife";
   const canRevealSensitiveData = role === "admin" || role === "rh";
   const [employees, setEmployees] = useState<Employee[]>([]);
   const [bases, setBases] = useState<OperationalBase[]>([]);
@@ -70,7 +70,7 @@ export default function EmployeesPage() {
     setError("");
     try {
       const supabase = createClient();
-      if (isTst) {
+      if (isReadOnlyEmployeeViewer) {
         const { data, error: loadError } = await supabase.rpc("get_tst_employee_directory", { p_employee_id: null });
         if (!mountedRef.current || requestId !== loadRequestRef.current) return;
         if (loadError) {
@@ -112,7 +112,7 @@ export default function EmployeesPage() {
     } finally {
       if (mountedRef.current && requestId === loadRequestRef.current) setLoading(false);
     }
-  }, [isTst]);
+  }, [isReadOnlyEmployeeViewer]);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -137,7 +137,7 @@ export default function EmployeesPage() {
 
   async function saveEmployee(event: FormEvent) {
     event.preventDefault();
-    if (isTst || saving) return;
+    if (isReadOnlyEmployeeViewer || saving) return;
     setError("");
     setSuccess("");
     if (!form.full_name.trim() || !form.cpf.trim()) {
@@ -200,9 +200,9 @@ export default function EmployeesPage() {
   }
 
   return <main className="module-shell">
-    <header className="module-header"><div><p className="eyebrow">CADASTRO DE PESSOAS</p><h1>Funcionários</h1><p className="module-subtitle">{isTst ? "Selecione um funcionário para consultar materiais sob responsabilidade, fichas e medidas das suas bases." : "Mantenha os colaboradores organizados para registrar entregas e devoluções."}</p></div>{!isTst && <div className="header-actions">{canRevealSensitiveData && <button className="secondary-button" type="button" onClick={() => setShowSensitiveData((current) => !current)} aria-controls="employees-table" aria-pressed={showCpf}>{showCpf ? <EyeOff size={16} aria-hidden="true" /> : <Eye size={16} aria-hidden="true" />}{showCpf ? "Ocultar CPF" : "Exibir CPF"}</button>}<button className="primary-button" onClick={() => { setForm(emptyForm); setShowForm(true); setError(""); setSuccess(""); }}><Plus size={17} /> Novo funcionário</button></div>}</header>
+    <header className="module-header"><div><p className="eyebrow">CADASTRO DE PESSOAS</p><h1>Funcionários</h1><p className="module-subtitle">{isReadOnlyEmployeeViewer ? "Selecione um funcionário para consultar materiais sob responsabilidade, fichas e medidas das suas bases." : "Mantenha os colaboradores organizados para registrar entregas e devoluções."}</p></div>{!isReadOnlyEmployeeViewer && <div className="header-actions">{canRevealSensitiveData && <button className="secondary-button" type="button" onClick={() => setShowSensitiveData((current) => !current)} aria-controls="employees-table" aria-pressed={showCpf}>{showCpf ? <EyeOff size={16} aria-hidden="true" /> : <Eye size={16} aria-hidden="true" />}{showCpf ? "Ocultar CPF" : "Exibir CPF"}</button>}<button className="primary-button" onClick={() => { setForm(emptyForm); setShowForm(true); setError(""); setSuccess(""); }}><Plus size={17} /> Novo funcionário</button></div>}</header>
     {success && <FeedbackMessage kind="success">{success}</FeedbackMessage>}{error && !showForm && <FeedbackMessage onRetry={() => void loadEmployees()}>{error}</FeedbackMessage>}
-    <section className="module-toolbar"><div className="module-search"><Search size={17} /><input aria-label="Buscar funcionários" value={query} onChange={(event) => setQuery(event.target.value)} placeholder={isTst || !showCpf ? "Buscar por nome, matrícula ou setor" : "Buscar por nome, matrícula, CPF ou setor"} /></div><select aria-label="Filtrar funcionários por status" value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)}><option value="all">Todos os status</option><option value="active">Ativos</option><option value="away">Afastados</option><option value="terminated">Desligados</option></select></section>
+    <section className="module-toolbar"><div className="module-search"><Search size={17} /><input aria-label="Buscar funcionários" value={query} onChange={(event) => setQuery(event.target.value)} placeholder={isReadOnlyEmployeeViewer || !showCpf ? "Buscar por nome, matrícula ou setor" : "Buscar por nome, matrícula, CPF ou setor"} /></div><select aria-label="Filtrar funcionários por status" value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)}><option value="all">Todos os status</option><option value="active">Ativos</option><option value="away">Afastados</option><option value="terminated">Desligados</option></select></section>
     {!loading && <section className="module-summary"><div><strong>{employees.length}</strong><span>funcionários cadastrados</span></div><div><strong>{employees.filter((item) => item.status === "active").length}</strong><span>ativos</span></div><div><strong>{employees.filter((item) => item.status === "away").length}</strong><span>afastados</span></div><div><strong>{employees.filter((item) => item.status === "terminated").length}</strong><span>desligados</span></div></section>}
     <section className="panel module-table-card employees-table-card">
       <div className="panel-header"><div><h2>Colaboradores</h2><p>{filtered.length} resultado(s) encontrados</p></div></div>
@@ -212,10 +212,10 @@ export default function EmployeesPage() {
             <thead><tr><th>FUNCIONÁRIO</th><th>MATRÍCULA</th><th>CARGO / FUNÇÃO</th><th>SETOR</th><th>BASE</th><th>STATUS</th></tr></thead>
             <tbody>{paginatedEmployees.map((employee) => {
               const [label, tone] = statusLabels[employee.status];
-              const employeeHref = isTst ? `/employees/${employee.id}/profile` : `/employees/${employee.id}`;
+              const employeeHref = isReadOnlyEmployeeViewer ? `/employees/${employee.id}/profile` : `/employees/${employee.id}`;
               const cpfLabel = showCpf ? employee.cpf || "Não informado" : employee.cpf ? "***.***.***-**" : "Não informado";
               return <tr key={employee.id} className="employee-clickable-row" onClick={() => router.push(employeeHref)}>
-                <td><div className="material-cell"><div className="employee-avatar"><UserRound size={16} /></div><div><strong><Link href={employeeHref} className="employee-row-name" onClick={(event) => event.stopPropagation()}>{employee.full_name}</Link></strong>{!isTst && <small>CPF {cpfLabel}</small>}</div></div></td>
+                <td><div className="material-cell"><div className="employee-avatar"><UserRound size={16} /></div><div><strong><Link href={employeeHref} className="employee-row-name" onClick={(event) => event.stopPropagation()}>{employee.full_name}</Link></strong>{!isReadOnlyEmployeeViewer && <small>CPF {cpfLabel}</small>}</div></div></td>
                 <td>{employee.registration || <span className="muted-cell">Pendente</span>}</td>
                 <td>{employee.job_title || employee.function_name ? <div><strong>{functionLabel(employee.job_title || employee.function_name || "")}</strong>{employee.function_classification && <small>Classe {employee.function_classification}</small>}</div> : <span className="muted-cell">Não informado</span>}</td>
                 <td>{employee.department || <span className="muted-cell">Não informado</span>}</td>

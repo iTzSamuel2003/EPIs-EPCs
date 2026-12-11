@@ -23,7 +23,7 @@ const deliveryReasonLabels: Record<string, string> = { admission: "Admissão", p
 export default function EmployeeProfilePage() {
   const { id } = useParams<{ id: string }>();
   const { role } = useCurrentUser();
-  const isTst = role === "tst";
+  const isReadOnlyEmployeeViewer = role === "tst" || role === "almoxarife";
   const [name, setName] = useState(""); const [profile, setProfile] = useState<Profile>(emptyProfile); const [request, setRequest] = useState<MeasurementRequest | null>(null); const [loading, setLoading] = useState(true); const [saving, setSaving] = useState(false); const [sharing, setSharing] = useState(false); const [error, setError] = useState(""); const [success, setSuccess] = useState(""); const [confirmingRevoke, setConfirmingRevoke] = useState(false);
   const [tstEmployee, setTstEmployee] = useState<TstEmployee | null>(null); const [tstDeliverySheets, setTstDeliverySheets] = useState<TstDeliverySheet[]>([]); const [tstDeliveryError, setTstDeliveryError] = useState("");
   const loadVersion = useRef(0);
@@ -33,7 +33,7 @@ export default function EmployeeProfilePage() {
     setLoading(true); setError(""); setSuccess(""); setTstDeliveryError(""); setTstEmployee(null); setTstDeliverySheets([]);
     try {
       const supabase = createClient();
-      if (isTst) {
+      if (isReadOnlyEmployeeViewer) {
         const [{ data, error: directoryError }, { data: deliveryData, error: deliveryError }] = await Promise.all([
           supabase.rpc("get_tst_employee_directory", { p_employee_id: id }),
           supabase.from("delivery_items").select("id,quantity,expected_replacement_at,materials(name,unit,type),variant:material_variants(name,size),deliveries!inner(id,delivered_at,reason,term_file_path,term_signature_method,term_signed_at,employee_id),return_items(quantity)").eq("deliveries.employee_id", id).order("created_at", { ascending: false }),
@@ -92,13 +92,13 @@ export default function EmployeeProfilePage() {
     } finally {
       if (mountedRef.current && version === loadVersion.current) setLoading(false);
     }
-  }, [id, isTst]);
+  }, [id, isReadOnlyEmployeeViewer]);
   useEffect(() => { mountedRef.current = true; void load(); return () => { mountedRef.current = false; }; }, [load]);
   const tstCurrentItems = tstDeliverySheets.flatMap((sheet) => sheet.items.map((item) => ({ ...item, deliveredAt: sheet.deliveredAt }))).filter((item) => item.quantity > item.returned);
   function update(field: keyof Profile, value: string | boolean) { setProfile((current) => ({ ...current, [field]: value })); }
   async function saveProfile(event: FormEvent) {
     event.preventDefault();
-    if (isTst || saving) return;
+    if (isReadOnlyEmployeeViewer || saving) return;
     setSaving(true); setError(""); setSuccess("");
     try {
       const supabase = createClient();
@@ -117,7 +117,7 @@ export default function EmployeeProfilePage() {
     }
   }
   async function createRequest() {
-    if (isTst || sharing) return;
+    if (isReadOnlyEmployeeViewer || sharing) return;
     setSharing(true); setError(""); setSuccess("");
     try {
       const supabase = createClient();
@@ -136,7 +136,7 @@ export default function EmployeeProfilePage() {
     }
   }
   async function revokeRequest() {
-    if (isTst || sharing) return;
+    if (isReadOnlyEmployeeViewer || sharing) return;
     setSharing(true); setError("");
     try {
       const { error: revokeError } = await createClient().from("employee_measurement_requests").delete().eq("employee_id", id);
@@ -154,14 +154,14 @@ export default function EmployeeProfilePage() {
   if (error && !name) return <main className="module-shell"><section className="panel runtime-error-card"><FeedbackMessage onRetry={() => void load()}>{error}</FeedbackMessage></section><Link className="secondary-button" href="/employees"><ArrowLeft size={16} /> Funcionários</Link></main>;
   return <main className="module-shell">
     <header className="module-header">
-      <div><Link className="employee-back-link" href="/employees"><ArrowLeft size={14} /> Funcionários</Link><p className="eyebrow">PERFIL DO COLABORADOR</p><h1>{isTst ? name || "Ficha do funcionário" : "Medidas"}</h1><p className="module-subtitle">{isTst ? "Materiais sob responsabilidade e fichas de entrega nas bases atribuídas." : `Dados usados automaticamente na ficha de materiais de ${name}.`}</p>{isTst && tstEmployee && <p className="tst-employee-summary">{tstEmployee.registration ? `Matrícula ${tstEmployee.registration} · ` : ""}{tstEmployee.job_title || tstEmployee.function_name || "Função não informada"}{tstEmployee.function_classification ? ` · Classe ${tstEmployee.function_classification}` : ""}{tstEmployee.department ? ` · ${tstEmployee.department}` : ""}{tstEmployee.unit ? ` · ${tstEmployee.unit}` : ""}</p>}</div>
-      {!isTst && <div className="employee-header-tools"><EmployeeNavigation id={id} current="profile" /></div>}
+      <div><Link className="employee-back-link" href="/employees"><ArrowLeft size={14} /> Funcionários</Link><p className="eyebrow">PERFIL DO COLABORADOR</p><h1>{isReadOnlyEmployeeViewer ? name || "Ficha do funcionário" : "Medidas"}</h1><p className="module-subtitle">{isReadOnlyEmployeeViewer ? "Materiais sob responsabilidade e fichas de entrega nas bases atribuídas." : `Dados usados automaticamente na ficha de materiais de ${name}.`}</p>{isReadOnlyEmployeeViewer && tstEmployee && <p className="tst-employee-summary">{tstEmployee.registration ? `Matrícula ${tstEmployee.registration} · ` : ""}{tstEmployee.job_title || tstEmployee.function_name || "Função não informada"}{tstEmployee.function_classification ? ` · Classe ${tstEmployee.function_classification}` : ""}{tstEmployee.department ? ` · ${tstEmployee.department}` : ""}{tstEmployee.unit ? ` · ${tstEmployee.unit}` : ""}</p>}</div>
+      {!isReadOnlyEmployeeViewer && <div className="employee-header-tools"><EmployeeNavigation id={id} current="profile" /></div>}
     </header>
     {success && <div className="feedback success-feedback"><Check size={17} /> {success}</div>}
     {error && <div className="feedback error-feedback"><X size={17} /> {error}</div>}
-    {!isTst && <section className="panel edit-employee-card"><div className="form-section-title"><h2>Formulário para o colaborador</h2><p>Gere um link individual e envie por WhatsApp ou e-mail. O colaborador preenche somente as próprias medidas.</p></div>{request ? <div className="measurement-share"><div className="measurement-request-status"><strong>{request.completed_at ? "Preenchido pelo colaborador" : "Link pendente de preenchimento"}</strong><span>{request.completed_at ? `Recebido em ${new Date(request.completed_at).toLocaleDateString("pt-BR")}` : `Link gerado · válido até ${new Date(request.expires_at).toLocaleDateString("pt-BR")}`}</span></div><div className="share-actions"><button type="button" className="secondary-button" onClick={() => void copyLink()}><Copy size={16} /> Copiar link</button><a className="secondary-button whatsapp-button" href={`https://wa.me/?text=${encodeURIComponent(shareMessage)}`} target="_blank" rel="noreferrer"><MessageCircle size={16} /> WhatsApp</a><a className="secondary-button" href={`mailto:?subject=${encodeURIComponent("Preenchimento de medidas")}&body=${encodeURIComponent(shareMessage)}`}><Mail size={16} /> E-mail</a><button type="button" className="secondary-button" onClick={() => void createRequest()} disabled={sharing}>{sharing ? "Gerando..." : "Gerar novo link"}<Send size={16} /></button><button type="button" className="secondary-button danger-button" onClick={() => { if (confirmingRevoke) void revokeRequest(); else setConfirmingRevoke(true); }} disabled={sharing}><Ban size={16} /> {confirmingRevoke ? "Confirmar revogação" : "Revogar link"}</button></div></div> : <button type="button" className="primary-button" onClick={() => void createRequest()} disabled={sharing}>{sharing ? "Gerando..." : "Gerar link de medidas"}<Send size={16} /></button>}</section>}
+    {!isReadOnlyEmployeeViewer && <section className="panel edit-employee-card"><div className="form-section-title"><h2>Formulário para o colaborador</h2><p>Gere um link individual e envie por WhatsApp ou e-mail. O colaborador preenche somente as próprias medidas.</p></div>{request ? <div className="measurement-share"><div className="measurement-request-status"><strong>{request.completed_at ? "Preenchido pelo colaborador" : "Link pendente de preenchimento"}</strong><span>{request.completed_at ? `Recebido em ${new Date(request.completed_at).toLocaleDateString("pt-BR")}` : `Link gerado · válido até ${new Date(request.expires_at).toLocaleDateString("pt-BR")}`}</span></div><div className="share-actions"><button type="button" className="secondary-button" onClick={() => void copyLink()}><Copy size={16} /> Copiar link</button><a className="secondary-button whatsapp-button" href={`https://wa.me/?text=${encodeURIComponent(shareMessage)}`} target="_blank" rel="noreferrer"><MessageCircle size={16} /> WhatsApp</a><a className="secondary-button" href={`mailto:?subject=${encodeURIComponent("Preenchimento de medidas")}&body=${encodeURIComponent(shareMessage)}`}><Mail size={16} /> E-mail</a><button type="button" className="secondary-button" onClick={() => void createRequest()} disabled={sharing}>{sharing ? "Gerando..." : "Gerar novo link"}<Send size={16} /></button><button type="button" className="secondary-button danger-button" onClick={() => { if (confirmingRevoke) void revokeRequest(); else setConfirmingRevoke(true); }} disabled={sharing}><Ban size={16} /> {confirmingRevoke ? "Confirmar revogação" : "Revogar link"}</button></div></div> : <button type="button" className="primary-button" onClick={() => void createRequest()} disabled={sharing}>{sharing ? "Gerando..." : "Gerar link de medidas"}<Send size={16} /></button>}</section>}
     <section className="panel edit-employee-card">
-      {isTst ? <>
+      {isReadOnlyEmployeeViewer ? <>
         <div className="form-section-title"><h2>Tamanhos e medidas</h2><p>Consulta somente leitura das medidas disponíveis para este funcionário.</p></div>
         <div className="form-grid three">
           <div><strong>Camiseta / uniforme</strong><p>{profile.shirt_size || "Não informado"}</p></div>
@@ -179,7 +179,7 @@ export default function EmployeeProfilePage() {
         <div className="modal-actions"><button className="primary-button" disabled={saving}>{saving ? "Salvando..." : "Salvar medidas"}<Save size={16} /></button></div>
       </form>}
     </section>
-    {isTst && <>
+    {isReadOnlyEmployeeViewer && <>
       <section className="panel tst-employee-assets-panel">
         <div className="tst-employee-panel-heading"><span className="tst-employee-panel-icon"><PackageCheck size={18} /></span><div><h2>Materiais atualmente com o colaborador</h2><p>{tstCurrentItems.length} item(ns) em posse, considerando as devoluções registradas.</p></div></div>
         {tstDeliveryError ? <FeedbackMessage>{tstDeliveryError}</FeedbackMessage> : tstCurrentItems.length ? <div className="tst-employee-assets-list">{tstCurrentItems.map((item) => <article key={item.id}><div><strong>{item.name}</strong><span>{[item.type, item.variant ? `Tamanho ${item.variant}` : ""].filter(Boolean).join(" · ")}</span><small>Entregue em {item.deliveredAt ? new Date(`${item.deliveredAt.slice(0, 10)}T00:00:00`).toLocaleDateString("pt-BR") : "data não informada"}{item.expectedReplacementAt ? ` · previsão de troca ${new Date(`${item.expectedReplacementAt.slice(0, 10)}T00:00:00`).toLocaleDateString("pt-BR")}` : ""}</small></div><strong className="tst-employee-quantity">{item.quantity - item.returned} {item.unit}</strong></article>)}</div> : <div className="empty-state"><PackageCheck size={25} /><strong>Nenhum material em posse</strong><span>As entregas assinadas e as devoluções registradas atualizam esta lista.</span></div>}

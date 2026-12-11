@@ -7,6 +7,6 @@ export const rolePageDefaults: Record<string, string[]> = {
   admin: PAGE_PERMISSIONS.map(([path]) => path),
   rh: ["/", "/bases", "/employees", "/deliveries", "/returns", "/transfers", "/discounts", "/attendance", "/employee-history", "/asos", "/requests", "/stock", "/validities", "/reports", "/help"],
   tst: ["/", "/materials", "/employees", "/entries", "/deliveries", "/returns", "/transfers", "/stock", "/validities", "/ca", "/contract-requirements", "/tests", "/training-compliance", "/compliance", "/costs", "/reports", "/movements", "/help"],
-  almoxarife: ["/", "/materials", "/entries", "/transfers", "/stock", "/validities", "/ca", "/movements", "/help"],
+  almoxarife: ["/", "/materials", "/employees", "/entries", "/transfers", "/stock", "/validities", "/ca", "/movements", "/help"],
   user: ["/", "/help"],
 };
