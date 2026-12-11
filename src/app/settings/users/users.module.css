@@ -1,0 +1,64 @@
+.basePicker {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  margin: 0;
+  padding: 14px;
+  border: 1px solid #e4e8f1;
+  border-radius: 12px;
+  background: #fafbfe;
+}
+
+.basePicker legend {
+  padding: 0 6px;
+  color: #354562;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.basePicker > p {
+  margin: 0;
+  color: #8290a8;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.baseOptions {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr));
+  gap: 8px;
+}
+
+.baseOptions > label {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 42px;
+  padding: 8px 10px;
+  border: 1px solid #e5e9f2;
+  border-radius: 9px;
+  background: #fff;
+  color: #43536e;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.baseOptions input {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: #715bd6;
+  flex: 0 0 auto;
+}
+
+.basePickerEmpty,
+.basePickerError {
+  color: #71809a;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.basePickerError {
+  color: #b42318;
+}

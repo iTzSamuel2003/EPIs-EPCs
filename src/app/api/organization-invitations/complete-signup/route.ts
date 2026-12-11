@@ -1,6 +1,7 @@
 import { createClient as createSupabaseClient } from "@supabase/supabase-js";
 import type { SupabaseClient, User } from "@supabase/supabase-js";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { isTrustedApplicationOrigin } from "@/lib/request-origin";
 
 const invitationTokenPattern = /^[0-9a-fA-F]{32,128}$/;
 const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -65,7 +66,7 @@ export async function POST(request: Request) {
   if (!expectedOrigin) {
     return Response.json({ error: "A conclusão do convite ainda não está configurada." }, { status: 503 });
   }
-  if (request.headers.get("origin") !== expectedOrigin) {
+  if (!isTrustedApplicationOrigin(request, expectedOrigin)) {
     return Response.json({ error: "Origem da solicitação inválida." }, { status: 403 });
   }
 

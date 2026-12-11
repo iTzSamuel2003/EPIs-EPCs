@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { PAGE_PERMISSIONS } from "@/lib/access-control";
 import { createClient } from "@/lib/supabase/server";
+import { isTrustedApplicationOrigin } from "@/lib/request-origin";
 
 type OrganizationSummary = { id: string; name: string };
 
@@ -58,8 +59,7 @@ export async function POST(request: Request) {
     return Response.json({ error: "O envio de convites ainda não está configurado." }, { status: 503 });
   }
 
-  const origin = request.headers.get("origin");
-  if (!origin || origin !== appBaseUrl.origin) {
+  if (!isTrustedApplicationOrigin(request, appBaseUrl.origin)) {
     return Response.json({ error: "Origem da solicitação inválida." }, { status: 403 });
   }
 

@@ -8,6 +8,7 @@ import { BaseSelect } from "@/components/base-select";
 import { friendlyError } from "@/lib/ui-feedback";
 import { createClient } from "@/lib/supabase/client";
 import { useBaseContext } from "@/lib/use-base-context";
+import styles from "./stock.module.css";
 
 type StockMaterial = { id: string; internal_code: string; name: string; type: "EPI" | "EPC" | "FERRAMENTAL"; unit: string; minimum_stock: number; location: string | null; status: "active" | "inactive"; ca_required: boolean; test_required: boolean; report_required: boolean };
 type StockBalance = { totalQuantity: number; availableQuantity: number; totalCost: number; availableCost: number };
@@ -31,6 +32,59 @@ function caSituation(lot: StockLot, certificate?: CaCertificate) {
   if (["cancel", "suspens", "revog", "inativ", "inval", "vencid", "expir"].some((word) => status.includes(word)) || (expiry && expiry < localDateValue())) return { label: "Vencido ou irregular", tone: "danger" };
   if (expiry) return { label: `Válido até ${new Date(`${expiry}T00:00:00`).toLocaleDateString("pt-BR")}`, tone: "success" };
   return { label: "Validade não confirmada", tone: "warning" };
+}
+
+function StockCompactCard({ item, balance, variations, lots, caCertificates }: {
+  item: StockMaterial;
+  balance: StockBalance;
+  variations: VariantBalance[];
+  lots: StockLot[];
+  caCertificates: Record<string, CaCertificate>;
+}) {
+  const current = balance.availableQuantity;
+  const inUse = balance.totalQuantity - current;
+  const unitCost = balance.totalQuantity > 0 ? balance.totalCost / balance.totalQuantity : 0;
+  const situation = stockSituation(current, Number(item.minimum_stock));
+  const [label, tone] = situation === "empty" ? ["Sem estoque", "danger"] : situation === "low" ? ["Estoque baixo", "warning"] : ["Normal", "success"];
+
+  return <article className={styles.stockCard}>
+    <div className={styles.stockCardHeader}>
+      <div className={`material-type-icon ${item.type === "EPI" ? "epi" : item.type === "EPC" ? "epc" : "ferramental"}`}><Boxes size={17} /></div>
+      <div className={styles.stockCardTitle}><strong title={item.name}>{item.name}</strong><small>{item.internal_code || "Código não informado"} · {item.unit}</small></div>
+      <span className={`type-badge ${item.type.toLowerCase()}`}>{item.type}</span>
+    </div>
+    <div className={styles.stockCardAvailable}>
+      <span>Disponível em estoque</span>
+      <strong>{current} <small>{item.unit}</small></strong>
+      <span className={`status-pill ${tone}`}>{label}</span>
+    </div>
+    <div className={styles.stockCardMetrics}>
+      <div><span>Saldo total</span><strong>{balance.totalQuantity} {item.unit}</strong></div>
+      <div><span>Entregue / reservado</span><strong>{inUse} {item.unit}</strong></div>
+      <div><span>Estoque mínimo</span><strong>{item.minimum_stock} {item.unit}</strong></div>
+    </div>
+    <details className={styles.stockCardDetails}>
+      <summary>Mais informações</summary>
+      <div className={styles.stockCardExtra}>
+        <div><span>Custo unitário</span><strong>{currency(unitCost)}</strong></div>
+        <div><span>Valor disponível</span><strong>{currency(balance.availableCost)}</strong></div>
+        <div><span>Valor total</span><strong>{currency(balance.totalCost)}</strong></div>
+        <div><span>Localização</span><strong>{item.location || "Não informado"}</strong></div>
+      </div>
+      {variations.length > 0 && <div className={styles.stockCardDetailGroup}><strong>Variações</strong>{variations.map((variation) => <div key={variation.id}><span>{variation.label}</span><span>{variation.availableQuantity} disponível(is) · {variation.totalQuantity} recebido(s)</span></div>)}</div>}
+      {lots.length > 0 && <div className={styles.stockCardDetailGroup}><strong>Lotes, CA e ensaios</strong>{lots.map((lot) => {
+        const ca = caSituation(lot, caCertificates[lot.ca_number ?? ""]);
+        const variation = variations.find((entry) => entry.id === lot.variant_id);
+        return <div key={lot.id}>
+          <strong>{lot.lot_number}{variation ? ` · ${variation.label}` : ""}</strong>
+          <span>{lot.available_quantity} disponível(is) · entrada em {new Date(`${lot.entry_date}T00:00:00`).toLocaleDateString("pt-BR")}</span>
+          {lot.ca_number && <span>CA {lot.ca_number} · {ca.label}</span>}
+          {item.ca_required && !lot.ca_number && <span>CA pendente</span>}
+          {item.test_required && <span>{lot.test_performed_at ? `${lot.test_number ? `Ensaio ${lot.test_number} · ` : "Ensaio "}${new Date(`${lot.test_performed_at}T00:00:00`).toLocaleDateString("pt-BR")} · validade ${lot.test_expires_at ? new Date(`${lot.test_expires_at}T00:00:00`).toLocaleDateString("pt-BR") : "não informada"}${lot.test_report_number ? ` · Laudo ${lot.test_report_number}` : item.report_required ? " · laudo pendente" : ""}` : "Ensaio pendente"}</span>}
+        </div>;
+      })}</div>}
+    </details>
+  </article>;
 }
 
 export default function StockPage() {
@@ -174,8 +228,8 @@ export default function StockPage() {
     {(error || basesError) && <FeedbackMessage onRetry={retryLoad}>{error || basesError}</FeedbackMessage>}
     <section className="module-toolbar"><div className="module-search"><Search size={17} /><input aria-label="Buscar material ou código" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Buscar material ou código" /></div><BaseSelect bases={accessibleBases} value={selectedBaseId} onChange={chooseBase} /><select aria-label="Filtrar estoque por situação" value={filter} onChange={(event) => setFilter(event.target.value)}><option value="all">Todas as situações</option><option value="normal">Normal</option><option value="low">Estoque baixo</option><option value="empty">Sem estoque</option></select></section>
     {!loading && <section className="module-summary"><div><strong>{materials.length}</strong><span>materiais</span></div><div><strong>{normalCount}</strong><span>estoque normal</span></div><div><strong>{lowCount}</strong><span>estoque baixo</span></div><div><strong>{emptyCount}</strong><span>sem estoque</span></div></section>}
-    <section className="panel module-table-card"><div className="panel-header"><div><h2>Posição atual do estoque</h2><p>{rows.length} material(is) listados · disponibilidade atualizada pelas entregas</p></div><button className="select-button" aria-label={sortLabel} onClick={toggleSort}>{sortLabel} {ascending ? <ArrowUpAZ size={15} /> : <ArrowDownAZ size={15} />}</button></div>
-      {loading ? <div className="module-loading"><LoaderCircle className="spin" size={22} /> Carregando estoque...</div> : <div className="table-wrap"><table className="stock-table" aria-label="Posição atual do estoque"><thead><tr><th scope="col">MATERIAL / CÓDIGO</th><th scope="col">TIPO</th><th scope="col">SITUAÇÃO</th><th scope="col">TOTAL RECEBIDO</th><th scope="col">DISPONÍVEL</th><th scope="col">ENTREGUE / RESERVADO</th><th scope="col">CUSTO UNITÁRIO</th><th scope="col">VALOR DISPONÍVEL</th><th scope="col">VALOR TOTAL</th><th scope="col">ESTOQUE MÍNIMO</th><th scope="col">LOCALIZAÇÃO</th></tr></thead><tbody>
+    <section className={`panel module-table-card ${styles.stockPanel}`}><div className="panel-header"><div><h2>Posição atual do estoque</h2><p>{rows.length} material(is) listados · disponibilidade atualizada pelas entregas</p></div><button className="select-button" aria-label={sortLabel} onClick={toggleSort}>{sortLabel} {ascending ? <ArrowUpAZ size={15} /> : <ArrowDownAZ size={15} />}</button></div>
+      {loading ? <div className="module-loading"><LoaderCircle className="spin" size={22} /> Carregando estoque...</div> : <><div className={`table-wrap ${styles.desktopView}`}><table className="stock-table" aria-label="Posição atual do estoque"><thead><tr><th scope="col">MATERIAL / CÓDIGO</th><th scope="col">TIPO</th><th scope="col">SITUAÇÃO</th><th scope="col">TOTAL RECEBIDO</th><th scope="col">DISPONÍVEL</th><th scope="col">ENTREGUE / RESERVADO</th><th scope="col">CUSTO UNITÁRIO</th><th scope="col">VALOR DISPONÍVEL</th><th scope="col">VALOR TOTAL</th><th scope="col">ESTOQUE MÍNIMO</th><th scope="col">LOCALIZAÇÃO</th></tr></thead><tbody>
         {paginatedRows.map((item) => {
           const balance = balances[item.id] ?? { totalQuantity: 0, availableQuantity: 0, totalCost: 0, availableCost: 0 };
           const current = balance.availableQuantity;
@@ -197,9 +251,10 @@ export default function StockPage() {
             <td><span className={`type-badge ${item.type.toLowerCase()}`}>{item.type}</span></td><td><span className={`status-pill ${tone}`}>{label}</span></td><td><strong>{balance.totalQuantity}</strong> {item.unit}</td><td><strong className="stock-number">{current}</strong> {item.unit}</td><td>{inUse} {item.unit}</td><td>{currency(unitCost)}</td><td><strong>{currency(balance.availableCost)}</strong></td><td><strong>{currency(balance.totalCost)}</strong></td><td>{item.minimum_stock} {item.unit}</td><td><span title={item.location || "Localização não informada"} style={{ whiteSpace: "normal", overflowWrap: "anywhere" }}>{item.location || <span className="muted-cell">Não informado</span>}</span></td>
           </tr>;
         })}
-      </tbody></table>
+      </tbody></table></div>
+      <div className={styles.compactView}>{paginatedRows.map((item) => <StockCompactCard key={item.id} item={item} balance={balances[item.id] ?? { totalQuantity: 0, availableQuantity: 0, totalCost: 0, availableCost: 0 }} variations={variantBalances[item.id] ?? []} lots={(lotsByMaterial[item.id] ?? []).slice().sort((a, b) => b.entry_date.localeCompare(a.entry_date))} caCertificates={caCertificates} />)}</div>
       {rows.length > pageSize && <nav className="pagination-controls" aria-label="Paginação"><button className="secondary-button" onClick={() => setPage((current) => Math.max(1, current - 1))} disabled={page === 1}>Anterior</button><span aria-live="polite">Mostrando {(page - 1) * pageSize + 1}–{Math.min(page * pageSize, rows.length)} de {rows.length} · Página {page} de {pageCount}</span><button className="secondary-button" onClick={() => setPage((current) => Math.min(pageCount, current + 1))} disabled={page === pageCount}>Próxima</button></nav>}
-      {!rows.length && <div className="empty-state"><Boxes size={27} /><strong>Nenhum material encontrado</strong><span>Cadastre materiais ou ajuste os filtros.</span></div>}</div>}
+      {!rows.length && <div className="empty-state"><Boxes size={27} /><strong>Nenhum material encontrado</strong><span>Cadastre materiais ou ajuste os filtros.</span></div>}</>}
     </section>
     {showInventorySheet && <div className="modal-backdrop inventory-count-dialog" onMouseDown={(event) => { if (event.target === event.currentTarget) closeInventorySheet(); }}>
       <section className="modal-card inventory-count-dialog-card" role="dialog" aria-modal="true" aria-labelledby="inventory-count-title">

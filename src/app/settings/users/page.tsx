@@ -7,11 +7,13 @@ import { createClient } from "@/lib/supabase/client";
 import { getCurrentOrganizationProfile } from "@/lib/organization-context";
 import { FeedbackMessage } from "@/components/feedback-message";
 import { PAGE_PERMISSIONS, rolePageDefaults } from "@/lib/access-control";
+import styles from "./users.module.css";
 
 type Role = "admin" | "rh" | "tst" | "almoxarife" | "user";
 type ManagedRole = Exclude<Role, "admin">;
 type Member = { id: string; full_name: string; role: Role; customPaths: string[] | null };
-type PendingInvitation = { id: string; email: string; role: Role; created_at: string; expires_at: string };
+type PendingInvitation = { id: string; email: string; role: Role; created_at: string; expires_at: string; base_ids?: string[] };
+type InviteBase = { id: string; name: string };
 type RoleAccess = Record<ManagedRole, string[]>;
 const roles: ManagedRole[] = ["rh", "tst", "almoxarife", "user"];
 const roleLabel: Record<Role, string> = { admin: "Administrador", rh: "RH", tst: "TST", almoxarife: "Almoxarife", user: "Usuário" };
@@ -34,6 +36,9 @@ export default function UsersSettingsPage() {
   const [email, setEmail] = useState("");
   const [inviteRole, setInviteRole] = useState<Role>("user");
   const [invitePaths, setInvitePaths] = useState<string[]>([...rolePageDefaults.user]);
+  const [inviteBases, setInviteBases] = useState<InviteBase[]>([]);
+  const [inviteBaseIds, setInviteBaseIds] = useState<string[]>([]);
+  const [inviteBaseError, setInviteBaseError] = useState("");
   const [inviteLink, setInviteLink] = useState("");
   const [pendingInvitations, setPendingInvitations] = useState<PendingInvitation[]>([]);
   const [pendingInvitationsError, setPendingInvitationsError] = useState("");
@@ -64,11 +69,12 @@ export default function UsersSettingsPage() {
     if (profileError || !profile?.organization_id || profile.role !== "admin") { setError("Somente administradores podem gerenciar os acessos da organização."); setLoading(false); return; }
     setViewerId(auth.user.id);
     setOrganizationId(profile.organization_id);
-    const [memberResult, roleResult, overrideResult, invitationResult] = await Promise.all([
+    const [memberResult, roleResult, overrideResult, invitationResult, baseResult] = await Promise.all([
       supabase.from("profiles").select("id,full_name,role").eq("organization_id", profile.organization_id).order("full_name"),
       supabase.from("organization_role_access").select("role,page_paths").eq("organization_id", profile.organization_id),
       supabase.from("profile_access_overrides").select("profile_id,page_paths").eq("organization_id", profile.organization_id),
-      supabase.from("organization_invitations").select("id,email,role,created_at,expires_at").eq("organization_id", profile.organization_id).eq("invite_kind", "member").is("accepted_at", null).is("revoked_at", null).gt("expires_at", new Date().toISOString()).order("created_at", { ascending: false }).limit(30),
+      supabase.from("organization_invitations").select("id,email,role,created_at,expires_at,base_ids").eq("organization_id", profile.organization_id).eq("invite_kind", "member").is("accepted_at", null).is("revoked_at", null).gt("expires_at", new Date().toISOString()).order("created_at", { ascending: false }).limit(30),
+      supabase.from("organization_bases").select("id,name").eq("organization_id", profile.organization_id).eq("is_active", true).order("name"),
     ]);
     if (memberResult.error || roleResult.error || overrideResult.error) {
       setError("Não foi possível carregar todos os acessos. Confira se a atualização do banco de dados foi aplicada.");
@@ -80,6 +86,8 @@ export default function UsersSettingsPage() {
     const overrides = new Map((overrideResult.data ?? []).map((row) => [row.profile_id, row.page_paths ?? []]));
     setRoleAccess(nextRoles);
     setInvitePaths([...nextRoles.user]);
+    setInviteBases((baseResult.data ?? []) as InviteBase[]);
+    setInviteBaseError(baseResult.error ? "Não foi possível carregar as bases. Atualize a página antes de convidar uma TST." : "");
     setMembers((memberResult.data ?? []).map((member) => ({ id: member.id, full_name: member.full_name || "Usuário sem nome", role: member.role as Role, customPaths: member.role === "admin" ? null : overrides.get(member.id) ?? null })));
     if (invitationResult.error) {
       setPendingInvitationsError("Não foi possível carregar os convites pendentes desta organização.");
@@ -97,7 +105,7 @@ export default function UsersSettingsPage() {
     try {
       const { data, error: invitationError } = await createClient()
         .from("organization_invitations")
-        .select("id,email,role,created_at,expires_at")
+        .select("id,email,role,created_at,expires_at,base_ids")
         .eq("organization_id", targetOrganizationId)
         .eq("invite_kind", "member")
         .is("accepted_at", null)
@@ -156,6 +164,8 @@ export default function UsersSettingsPage() {
 
   async function createInvite() {
     if (!email.trim()) { setError("Informe o e-mail do usuário."); return; }
+    if (inviteRole === "tst" && inviteBaseError) { setError(inviteBaseError); return; }
+    if (inviteRole === "tst" && inviteBaseIds.length === 0) { setError("Selecione pelo menos uma base para o acesso TST."); return; }
     setSaving(true); setError(""); setSuccess(""); setInviteLink("");
     try {
       const response = await fetch("/api/organization-invitations", {
@@ -165,6 +175,7 @@ export default function UsersSettingsPage() {
           email,
           role: inviteRole,
           page_paths: inviteRole === "admin" ? PAGE_PERMISSIONS.map(([path]) => path) : invitePaths,
+          base_ids: inviteRole === "tst" ? inviteBaseIds : [],
         }),
       });
       const result = await response.json().catch(() => null) as {
@@ -256,7 +267,7 @@ export default function UsersSettingsPage() {
               const confirming = confirmingInvitationId === invitation.id;
               return <article className="access-pending-row" key={invitation.id}>
                 <div className="access-pending-icon"><Mail size={17} /></div>
-                <div className="access-pending-copy"><strong>{invitation.email}</strong><span>{roleLabel[invitation.role]} · enviado em {formatInvitationDate(invitation.created_at)} · válido até {formatInvitationDate(invitation.expires_at)}</span></div>
+                <div className="access-pending-copy"><strong>{invitation.email}</strong><span>{roleLabel[invitation.role]}{invitation.base_ids?.length ? ` · Bases: ${invitation.base_ids.map((id) => inviteBases.find((base) => base.id === id)?.name).filter(Boolean).join(", ") || `${invitation.base_ids.length} selecionada(s)`}` : ""} · enviado em {formatInvitationDate(invitation.created_at)} · válido até {formatInvitationDate(invitation.expires_at)}</span></div>
                 {confirming ? <div className="access-pending-confirm"><p>O link deixará de funcionar. Depois do cancelamento, o campo de e-mail ficará pronto para você enviar outro convite.</p><div><button className="secondary-button" type="button" onClick={() => setConfirmingInvitationId("")} disabled={Boolean(cancelingInvitationId)}>Manter convite</button><button className="access-revoke-confirm" type="button" onClick={() => void cancelInvite(invitation)} disabled={cancelingInvitationId === invitation.id}><Ban size={14} />{cancelingInvitationId === invitation.id ? "Cancelando..." : "Confirmar cancelamento"}</button></div></div> : <button className="access-revoke-button" type="button" onClick={() => setConfirmingInvitationId(invitation.id)} disabled={saving || Boolean(cancelingInvitationId)}><Ban size={14} /> Cancelar</button>}
               </article>;
             })}
@@ -266,7 +277,12 @@ export default function UsersSettingsPage() {
 
         <form className="access-invite-form" onSubmit={(event) => { event.preventDefault(); void createInvite(); }}>
           <div className="access-invite-form-heading"><div><h3>Novo convite</h3><p>Informe o e-mail e escolha o perfil que a pessoa terá ao entrar.</p></div></div>
-          <div className="access-invite-fields"><label>E-mail da pessoa<input type="email" value={email} onChange={(event) => setEmail(event.target.value)} placeholder="nome@empresa.com" autoComplete="email" required /></label><label>Perfil inicial<select value={inviteRole} onChange={(event) => { const nextRole = event.target.value as Role; setInviteRole(nextRole); setInvitePaths(nextRole === "admin" ? PAGE_PERMISSIONS.map(([path]) => path) : [...roleAccess[nextRole]]); }}>{[...roles, "admin" as const].map((role) => <option key={role} value={role}>{roleLabel[role]}</option>)}</select></label><div className="access-invite-count"><Check size={17} /><span><strong>{inviteRole === "admin" ? "Acesso completo" : `${invitePaths.length} páginas liberadas`}</strong><small>{inviteRole === "admin" ? "Administradores acessam todas as páginas." : "O convite usa o padrão atual da função."}</small></span></div></div>
+          <div className="access-invite-fields"><label>E-mail da pessoa<input type="email" value={email} onChange={(event) => setEmail(event.target.value)} placeholder="nome@empresa.com" autoComplete="email" required /></label><label>Perfil inicial<select value={inviteRole} onChange={(event) => { const nextRole = event.target.value as Role; setInviteRole(nextRole); setInvitePaths(nextRole === "admin" ? PAGE_PERMISSIONS.map(([path]) => path) : [...roleAccess[nextRole as ManagedRole]]); setInviteBaseIds(nextRole === "tst" && inviteBases.length === 1 ? [inviteBases[0].id] : []); }}>{[...roles, "admin" as const].map((role) => <option key={role} value={role}>{roleLabel[role]}</option>)}</select></label><div className="access-invite-count"><Check size={17} /><span><strong>{inviteRole === "admin" ? "Acesso completo" : `${invitePaths.length} páginas liberadas`}</strong><small>{inviteRole === "admin" ? "Administradores acessam todas as páginas." : "O convite usa o padrão atual da função."}</small></span></div></div>
+          {inviteRole === "tst" && <fieldset className={styles.basePicker}>
+            <legend>Bases de atuação</legend>
+            <p>Selecione uma ou mais bases onde esta TST poderá operar. O acesso será vinculado quando ela aceitar o convite.</p>
+            {inviteBaseError ? <span className={styles.basePickerError}>{inviteBaseError}</span> : inviteBases.length === 0 ? <span className={styles.basePickerEmpty}>Nenhuma base ativa cadastrada nesta organização.</span> : <div className={styles.baseOptions}>{inviteBases.map((base) => <label key={base.id}><input type="checkbox" checked={inviteBaseIds.includes(base.id)} onChange={() => setInviteBaseIds((current) => current.includes(base.id) ? current.filter((id) => id !== base.id) : [...current, base.id])} /><span>{base.name}</span></label>)}</div>}
+          </fieldset>}
           {inviteRole === "admin" ? <div className="access-admin-note"><LockKeyhole size={17} /><span><strong>Administrador</strong><small>Este perfil terá acesso completo e poderá gerenciar os usuários da organização.</small></span></div> : <details className="access-invite-details"><summary>Personalizar os acessos deste convite</summary><PermissionPicker role={inviteRole} paths={invitePaths} onChange={setInvitePaths} /></details>}
           <div className="access-invite-actions"><button className="primary-button" type="submit" onClick={() => { setError(""); setSuccess(""); }} disabled={saving || Boolean(cancelingInvitationId)}><Mail size={16} /> {saving ? "Enviando convite..." : "Enviar convite por e-mail"}</button>{inviteLink && <div className="invite-link-box"><input readOnly value={inviteLink} aria-label="Link de convite gerado" onFocus={(event) => event.currentTarget.select()} /><button className="secondary-button" type="button" onClick={() => void copyInvite()}><Copy size={15} /> Copiar link</button></div>}</div>
           <p className="access-invite-footnote">O link é individual e válido por 7 dias. Ao cancelar, qualquer link anterior desse convite deixa de funcionar.</p>

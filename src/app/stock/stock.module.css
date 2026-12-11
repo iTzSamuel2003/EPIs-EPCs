@@ -1,0 +1,205 @@
+.stockPanel {
+  min-width: 0;
+  container: stock-panel / inline-size;
+}
+
+.desktopView {
+  display: block;
+  min-width: 0;
+}
+
+.compactView {
+  display: none;
+}
+
+.stockPanel :global(table.stock-table) {
+  width: 100%;
+  min-width: 0 !important;
+  table-layout: fixed;
+}
+
+.stockPanel :global(table.stock-table th),
+.stockPanel :global(table.stock-table td) {
+  overflow-wrap: anywhere;
+  word-break: normal;
+}
+
+.stockCard {
+  min-width: 0;
+  padding: 14px;
+  border: 1px solid #e3e7f1;
+  border-radius: 14px;
+  background: #fff;
+}
+
+.stockCardHeader {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  min-width: 0;
+}
+
+.stockCardTitle {
+  display: grid;
+  flex: 1;
+  gap: 3px;
+  min-width: 0;
+}
+
+.stockCardTitle > strong {
+  overflow-wrap: anywhere;
+  line-height: 1.35;
+}
+
+.stockCardTitle > small {
+  color: #8995ad;
+  font-size: 0.78rem;
+}
+
+.stockCardHeader :global(.type-badge) {
+  flex: 0 0 auto;
+}
+
+.stockCardAvailable {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+  padding: 10px 12px;
+  border-radius: 11px;
+  background: #f5f2ff;
+}
+
+.stockCardAvailable > span:first-child {
+  margin-right: auto;
+  color: #596782;
+  font-size: 0.84rem;
+}
+
+.stockCardAvailable > strong {
+  color: #5e49c9;
+  font-size: 1.2rem;
+  white-space: nowrap;
+}
+
+.stockCardAvailable > strong small {
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.stockCardMetrics {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.stockCardMetrics > div,
+.stockCardExtra > div {
+  display: grid;
+  align-content: start;
+  gap: 4px;
+  min-width: 0;
+  padding: 9px;
+  border: 1px solid #edf0f6;
+  border-radius: 10px;
+}
+
+.stockCardMetrics span,
+.stockCardExtra span {
+  color: #8995ad;
+  font-size: 0.72rem;
+  line-height: 1.25;
+}
+
+.stockCardMetrics strong,
+.stockCardExtra strong {
+  overflow-wrap: anywhere;
+  font-size: 0.84rem;
+}
+
+.stockCardDetails {
+  margin-top: 10px;
+  border-top: 1px solid #edf0f6;
+}
+
+.stockCardDetails > summary {
+  padding: 10px 0 2px;
+  color: #6955d3;
+  cursor: pointer;
+  font-size: 0.82rem;
+  font-weight: 650;
+}
+
+.stockCardExtra {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px;
+  margin-top: 9px;
+}
+
+.stockCardDetailGroup {
+  display: grid;
+  gap: 7px;
+  margin-top: 12px;
+  font-size: 0.8rem;
+}
+
+.stockCardDetailGroup > strong {
+  color: #596782;
+}
+
+.stockCardDetailGroup > div {
+  display: grid;
+  gap: 3px;
+  padding: 8px 9px;
+  border-radius: 9px;
+  background: #f8f9fc;
+  overflow-wrap: anywhere;
+}
+
+.stockCardDetailGroup > div > span {
+  color: #74819a;
+  line-height: 1.4;
+}
+
+@container stock-panel (max-width: 1600px) {
+  .desktopView {
+    display: none !important;
+  }
+
+  .compactView {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+
+  .stockPanel :global(.pagination-controls) {
+    flex-wrap: wrap;
+    gap: 8px;
+    justify-content: center;
+  }
+}
+
+@media (max-width: 760px) {
+  .compactView {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .stockCard {
+    padding: 12px;
+  }
+
+  .stockCardAvailable {
+    gap: 6px;
+    padding: 9px;
+  }
+
+  .stockCardAvailable > span:first-child {
+    font-size: 0.78rem;
+  }
+
+  .stockCardAvailable :global(.status-pill) {
+    font-size: 0.68rem;
+  }
+}

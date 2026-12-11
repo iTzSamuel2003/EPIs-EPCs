@@ -1,11 +1,13 @@
 import { randomBytes } from "node:crypto";
 import { PAGE_PERMISSIONS } from "@/lib/access-control";
 import { createClient } from "@/lib/supabase/server";
+import { isTrustedApplicationOrigin } from "@/lib/request-origin";
 
 export const runtime = "nodejs";
 
 const allowedRoles = new Set(["admin", "rh", "tst", "almoxarife", "user"]);
 const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 function jsonResponse(body: unknown, status = 200) {
   return Response.json(body, {
@@ -94,7 +96,7 @@ export async function POST(request: Request) {
       return jsonResponse({ error: "O envio de convites ainda não está configurado. Nenhum convite foi criado." }, 503);
     }
 
-    if (request.headers.get("origin") !== appBaseUrl.origin || request.headers.get("sec-fetch-site") === "cross-site") {
+    if (!isTrustedApplicationOrigin(request, appBaseUrl.origin)) {
       return jsonResponse({ error: "Origem da solicitação inválida." }, 403);
     }
 
@@ -111,6 +113,17 @@ export async function POST(request: Request) {
     const email = body.email.trim().toLowerCase();
     if (!email || email.length > 320 || !emailPattern.test(email) || !allowedRoles.has(body.role)) {
       return jsonResponse({ error: "Informe um e-mail válido e uma função disponível." }, 400);
+    }
+
+    let baseIds: string[] = [];
+    if (body.role === "tst") {
+      if (!Array.isArray(body.base_ids) || body.base_ids.length === 0 || body.base_ids.length > 100
+        || !body.base_ids.every((baseId) => typeof baseId === "string" && uuidPattern.test(baseId))) {
+        return jsonResponse({ error: "Selecione pelo menos uma base válida para o acesso TST." }, 400);
+      }
+      baseIds = [...new Set(body.base_ids as string[])];
+    } else if (body.base_ids !== undefined && (!Array.isArray(body.base_ids) || body.base_ids.length > 0)) {
+      return jsonResponse({ error: "A seleção de bases está disponível apenas para convites TST." }, 400);
     }
 
     const allowedPaths = new Set<string>(PAGE_PERMISSIONS.map(([path]) => path));
@@ -131,6 +144,7 @@ export async function POST(request: Request) {
       p_role: body.role,
       p_page_paths: pagePaths,
       p_token: token,
+      p_base_ids: baseIds,
     });
     const invitation = (invitationData as { invitation_id: string; expires_at: string }[] | null)?.[0];
     if (invitationError || !invitation) {
@@ -194,7 +208,7 @@ export async function DELETE(request: Request) {
     }
 
     const appBaseUrl = getAppBaseUrl();
-    if (!appBaseUrl || request.headers.get("origin") !== appBaseUrl.origin || request.headers.get("sec-fetch-site") === "cross-site") {
+    if (!appBaseUrl || !isTrustedApplicationOrigin(request, appBaseUrl.origin)) {
       return jsonResponse({ error: "Origem da solicitação inválida." }, 403);
     }
 
