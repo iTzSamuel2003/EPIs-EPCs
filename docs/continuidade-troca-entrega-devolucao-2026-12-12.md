@@ -15,7 +15,9 @@ Data: 12/12/2026
 - Supabase `EPIS-EPCs` (`uedqxkzprueezjarhzql`): migração aplicada e verificada no banco como versão `20261212173957` (`atomic_delivery_return_exchange`), sincronizada com `supabase/migrations/20261212173957_atomic_delivery_return_exchange.sql`. As tabelas de entregas pendentes e devoluções continuam com RLS habilitado.
 - Edge Function `create-term-signature-link`: ativa na versão 16, preservando `verify_jwt=true`.
 - Edge Function `employee-term-signature`: ativa na versão 19, preservando `verify_jwt=false`.
-- O código da aplicação aguarda push para `main`; a publicação Vercel será confirmada neste registro assim que concluir.
+- Código enviado para `origin/main` no commit `ab1c514` (`feat: registrar troca junto com entrega`).
+- Vercel: deployment de produção do commit `ab1c514` está `READY`, associado a `https://episplus.com.br` e `https://www.episplus.com.br`.
+- `npm run check:production`: aprovado nas 29 rotas públicas/privadas verificadas.
 
 ## Verificações locais
 
@@ -24,6 +26,10 @@ Data: 12/12/2026
 - `npm run build`: aprovado (Next.js 16.4.6).
 - `deno check` nas duas Edge Functions: aprovado.
 - `git diff --check` com `core.whitespace=cr-at-eol`: aprovado.
+
+## Observação do advisor de segurança
+
+Após a migração, o advisor do Supabase mantém avisos genéricos para funções `SECURITY DEFINER` acessíveis a `authenticated`: o aviso já existente de `prepare_delivery_for_signature` e os avisos de `prepare_delivery_exchange_for_signature` e `confirm_pending_delivery_physical`. Nas duas funções deste fluxo, `EXECUTE` não é concedido a `anon` nem a `service_role`; o corpo valida sessão, organização, páginas, base e, na confirmação física, solicitante e caminho do arquivo. O advisor não foi silenciado; essa é uma observação técnica para revisão futura.
 
 ## Roteiro para validação
 
