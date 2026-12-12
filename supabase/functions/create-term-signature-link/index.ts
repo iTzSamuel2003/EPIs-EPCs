@@ -245,7 +245,7 @@ Deno.serve(async (request) => {
     : recordType === "witness"
       ? "id,organization_id,employee_id,refusal_record_id,employee_name_snapshot,employee_registration_snapshot,employee_job_title_snapshot,signed_at"
     : recordType === "pending_delivery"
-      ? "id,organization_id,employee_id,delivered_at,reason,notes,request_items,lot_plan,status,snapshot,employee:employees(full_name,registration,job_title,function_name,department,admission_date,termination_date,status)"
+      ? "id,organization_id,employee_id,delivered_at,reason,notes,request_items,lot_plan,status,snapshot,exchange_return_id,employee:employees(full_name,registration,job_title,function_name,department,admission_date,termination_date,status)"
       : recordType === "delivery"
         ? "id,organization_id,employee_id,delivered_at,reason,notes,term_signed_at,employee:employees(full_name,registration,job_title,function_name,department,admission_date,termination_date,status),delivery_items(quantity,test_performed_at,test_expires_at,expected_replacement_at,material:materials(name,unit,internal_code),lot:material_lots(ca_number,ca_expires_at,test_number,test_report_number,test_performed_at,test_expires_at),variant:material_variants(name,size),material_units(unit_identifier,valid_until,test_performed_at,test_number,test_report_number,ca_number,ca_expires_at))"
       : recordType === "deduction"
@@ -316,6 +316,20 @@ Deno.serve(async (request) => {
   if (transactionError || !transaction) return respond({ error: "A ficha não foi encontrada nesta organização." }, 404, origin);
   const transactionRecord = transaction as unknown as Record<string, unknown>;
   if (transactionRecord.organization_id !== profile.organization_id) return respond({ error: "A ficha não foi encontrada nesta organização." }, 404, origin);
+  const exchangeReturnId = recordType === "pending_delivery" ? text(transactionRecord.exchange_return_id) : "";
+  if (exchangeReturnId && !allowedToManage(String(profile.role ?? "user"), pagePaths, "/returns")) {
+    return respond({ error: "Seu perfil precisa ter acesso a Devoluções para gerar o link desta troca." }, 403, origin);
+  }
+  if (recordType === "return" && action === "create") {
+    const { data: linkedPending, error: linkedPendingError } = await admin.from("pending_deliveries")
+      .select("id")
+      .eq("organization_id", profile.organization_id)
+      .eq("exchange_return_id", recordId)
+      .eq("status", "pending_signature")
+      .maybeSingle();
+    if (linkedPendingError) return respond({ error: "Não foi possível validar se a devolução está vinculada a uma troca pendente." }, 500, origin);
+    if (linkedPending) return respond({ error: "Esta devolução faz parte de uma entrega pendente. Use o link combinado da entrega para assinar os dois registros." }, 409, origin);
+  }
   let employeePhone: string | null = null;
   if (recordType !== "witness"
     && (profile.role === "admin" || profile.role === "rh")
@@ -512,6 +526,26 @@ Deno.serve(async (request) => {
     : Array.isArray(rawItems)
       ? rawItems.map((value) => recordType === "delivery" ? mapDeliveryItem(value) : mapReturnItem(value))
       : [];
+  let exchangeReturnItems: ReturnType<typeof mapReturnItem>[] = [];
+  let exchangeReturnReason = "";
+  let exchangeReturnDate = "";
+  if (exchangeReturnId) {
+    const { data: exchangeReturn, error: exchangeReturnError } = await admin.from("returns")
+      .select("id,organization_id,employee_id,returned_at,reason,term_signed_at,return_items(quantity,equipment_condition,destination,incident_type,incident_description,deduction_requested,material:materials(name,unit),delivery_item:delivery_items(variant:material_variants(name,size),delivery:deliveries(delivered_at),lot:material_lots(lot_number,ca_number,ca_expires_at,test_number,test_report_number,test_performed_at,test_expires_at),units:material_units(unit_identifier,valid_until,ca_number,ca_expires_at,test_number,test_report_number,test_performed_at)))")
+      .eq("id", exchangeReturnId)
+      .eq("organization_id", profile.organization_id)
+      .eq("employee_id", employeeId)
+      .maybeSingle();
+    if (exchangeReturnError || !exchangeReturn || exchangeReturn.term_signed_at) {
+      return respond({ error: "A devolução vinculada não está mais disponível para esta ficha." }, 409, origin);
+    }
+    exchangeReturnItems = Array.isArray(exchangeReturn.return_items)
+      ? exchangeReturn.return_items.map(mapReturnItem)
+      : [];
+    if (!exchangeReturnItems.length) return respond({ error: "A ficha de troca não possui itens de devolução." }, 409, origin);
+    exchangeReturnReason = text(exchangeReturn.reason);
+    exchangeReturnDate = text(exchangeReturn.returned_at);
+  }
   const snapshot = {
     version: 1,
     type: recordType === "return" ? "return" : "delivery",
@@ -533,6 +567,11 @@ Deno.serve(async (request) => {
     reason: text(transactionRecord.reason),
     notes: text(transactionRecord.notes) || null,
     items,
+    ...(exchangeReturnId ? {
+      exchange_return_items: exchangeReturnItems,
+      exchange_return_reason: exchangeReturnReason || null,
+      exchange_return_date: exchangeReturnDate,
+    } : {}),
   };
   if (!employeeId || !items.length) return respond({ error: "A ficha não possui dados suficientes para assinatura." }, 409, origin);
 
@@ -563,11 +602,22 @@ Deno.serve(async (request) => {
 
   const revokeQuery = admin.from("term_signature_links").update({ revoked_at: now.toISOString() })
     .eq("organization_id", profile.organization_id).neq("id", link.id).is("used_at", null).is("revoked_at", null);
-  const { error: revokeError } = recordType === "return"
-    ? await revokeQuery.eq("return_id", recordId)
-    : recordType === "pending_delivery"
-      ? await revokeQuery.eq("pending_delivery_id", recordId)
-      : await revokeQuery.eq("delivery_id", recordId);
+  let revokeError: { message: string } | null = null;
+  if (recordType === "return") {
+    ({ error: revokeError } = await revokeQuery.eq("return_id", recordId));
+  } else if (recordType === "pending_delivery") {
+    ({ error: revokeError } = await revokeQuery.eq("pending_delivery_id", recordId));
+    if (!revokeError && exchangeReturnId) {
+      ({ error: revokeError } = await admin.from("term_signature_links").update({ revoked_at: now.toISOString() })
+        .eq("organization_id", profile.organization_id)
+        .eq("return_id", exchangeReturnId)
+        .neq("id", link.id)
+        .is("used_at", null)
+        .is("revoked_at", null));
+    }
+  } else {
+    ({ error: revokeError } = await revokeQuery.eq("delivery_id", recordId));
+  }
   if (revokeError) {
     await admin.from("term_signature_links").update({ revoked_at: new Date().toISOString() }).eq("id", link.id);
     return respond({ error: "Não foi possível preparar o link de assinatura." }, 500, origin);

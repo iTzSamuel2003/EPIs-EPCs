@@ -17,14 +17,15 @@ type Material = { id: string; name: string; internal_code: string; unit: string;
 type MaterialVariant = { id: string; material_id: string; name: string; size: string | null; active: boolean };
 type TestLot = { base_id: string; material_id: string; variant_id: string | null; lot_number: string; entry_date: string; available_quantity: number; expires_at: string | null; ca_number: string | null; ca_expires_at: string | null; test_number: string | null; test_performed_at: string | null; test_expires_at: string | null; test_report_number: string | null };
 type CaCertificate = { ca_number: string; valid_until: string | null; status: string | null };
-type DeliveryItem = { material_id: string; materialQuery: string; variant_id: string; quantity: string; expected_replacement_at: string };
+type DeliveryItem = { material_id: string; materialQuery: string; variant_id: string; quantity: string; expected_replacement_at: string; return_enabled: boolean; return_delivery_item_id: string; return_quantity: string; return_equipment_condition: string; return_destination: string; return_incident_type: string; return_incident_description: string; return_deduction_requested: boolean };
+type EmployeeHeldItem = { id: string; quantity: number; returned: number; pending_return: number; material_id: string; variant_id: string | null; material: { name: string; unit: string } | null; variant: { name: string; size: string | null } | null };
 type FunctionTemplate = { id: string; name: string; contract_scenario: { source_annex: string } | { source_annex: string }[] | null; items: Array<{ material_name: string; material_id: string | null; quantity: number }> };
 type AnnexSetting = { annex_number: string; active: boolean };
 type MaterialContractAnnex = ContractAnnexAssociation & { material_id: string };
 type DeliverySnapshot = DeliveryTermSnapshot;
-type PendingDelivery = { id: string; organization_id: string; employee_id: string; requested_by: string; delivered_at: string; reason: string; notes: string | null; request_items: Array<{ material_id: string; variant_id: string | null; quantity: number; expected_replacement_at: string | null }>; snapshot: DeliverySnapshot | null; status: "pending_signature" | "completed" | "cancelled"; stock_reserved: boolean; completed_delivery_id: string | null; created_at: string; employee: { full_name: string; registration: string | null } | null };
+type PendingDelivery = { id: string; organization_id: string; employee_id: string; requested_by: string; delivered_at: string; reason: string; notes: string | null; request_items: Array<{ material_id: string; variant_id: string | null; quantity: number; expected_replacement_at: string | null }>; exchange_return_id: string | null; snapshot: DeliverySnapshot | null; status: "pending_signature" | "completed" | "cancelled"; stock_reserved: boolean; completed_delivery_id: string | null; created_at: string; employee: { full_name: string; registration: string | null } | null };
 type PendingLink = { id: string; url: string; expires_at: string; snapshot: DeliverySnapshot };
-const newDeliveryItem = (): DeliveryItem => ({ material_id: "", materialQuery: "", variant_id: "", quantity: "1", expected_replacement_at: "" });
+const newDeliveryItem = (): DeliveryItem => ({ material_id: "", materialQuery: "", variant_id: "", quantity: "1", expected_replacement_at: "", return_enabled: false, return_delivery_item_id: "", return_quantity: "1", return_equipment_condition: "good", return_destination: "stock", return_incident_type: "normal", return_incident_description: "", return_deduction_requested: false });
 function calculateReplacementDate(deliveredAt: string, intervalDays: number | null) { if (!deliveredAt || !intervalDays) return ""; const date = new Date(`${deliveredAt}T00:00:00`); date.setDate(date.getDate() + intervalDays); return localDateValue(date); }
 function localDateValue(date = new Date()) { return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`; }
 function normalize(value: string) { return value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim(); }
@@ -34,11 +35,15 @@ function templateAnnex(template: Pick<FunctionTemplate, "contract_scenario">) { 
 function isValidDateValue(value: string) { if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false; const [year, month, day] = value.split("-").map(Number); const date = new Date(year, month - 1, day); return date.getFullYear() === year && date.getMonth() === month - 1 && date.getDate() === day; }
 function functionKey(value: string) { return normalize(value).replace(/\s+(vi|v|iv|iii|ii|i)$/, "").replace(/\beletricista\s+lm\b/g, "eletricista de linha morta").replace(/\beletricista\s+lv\b/g, "eletricista de linha viva").replace(/\beletricista\s+linha\s+morta\b/g, "eletricista de linha morta").replace(/\beletricista\s+linha\s+viva\b/g, "eletricista de linha viva").replace(/\bmotorista\s+operador\s+munck\b/g, "motorista operador de munck"); }
 const reasons = [["admission", "Admissão"], ["periodic_change", "Troca periódica"], ["damaged", "Equipamento danificado"], ["lost", "Equipamento perdido"], ["role_change", "Alteração de função"], ["replacement", "Substituição"], ["other", "Outro"]];
+const returnReasons = [["replacement", "Substituição"], ["termination", "Desligamento"], ["role_change", "Alteração de função"], ["damaged", "Equipamento danificado"], ["voluntary", "Devolução voluntária"], ["other", "Outro"]];
+const returnIncidentLabels: Record<string, string> = { normal: "Devolução normal", misuse: "Mau uso", loss: "Extravio", theft: "Furto", damage: "Dano", other: "Outra ocorrência" };
 
 export default function DeliveriesPage() {
   const [variants, setVariants] = useState<MaterialVariant[]>([]); const [testLots, setTestLots] = useState<TestLot[]>([]); const [caCertificates, setCaCertificates] = useState<Record<string, CaCertificate>>({});
+  const [employeeHeldItems, setEmployeeHeldItems] = useState<EmployeeHeldItem[]>([]); const [exchangeEnabled, setExchangeEnabled] = useState(false); const [exchangeLoading, setExchangeLoading] = useState(false); const [exchangeLoadError, setExchangeLoadError] = useState(""); const [exchangeReturnReason, setExchangeReturnReason] = useState("replacement");
   const [employees, setEmployees] = useState<Employee[]>([]); const [materials, setMaterials] = useState<Material[]>([]); const [allMaterials, setAllMaterials] = useState<Material[]>([]); const [templates, setTemplates] = useState<FunctionTemplate[]>([]); const [employeeId, setEmployeeId] = useState(""); const [employeeFunction, setEmployeeFunction] = useState(""); const [employeeQuery, setEmployeeQuery] = useState(""); const [employeeSuggestionsOpen, setEmployeeSuggestionsOpen] = useState(false); const [materialSuggestionsOpen, setMaterialSuggestionsOpen] = useState<number | null>(null); const [reason, setReason] = useState("admission"); const [deliveredAt, setDeliveredAt] = useState(localDateValue()); const [notes, setNotes] = useState(""); const [items, setItems] = useState<DeliveryItem[]>([newDeliveryItem()]); const [photoFiles, setPhotoFiles] = useState<File[]>([]); const [loading, setLoading] = useState(true); const [variantsLoading, setVariantsLoading] = useState(true); const [saving, setSaving] = useState(false); const [error, setError] = useState(""); const [success, setSuccess] = useState(""); const [canRetryLoad, setCanRetryLoad] = useState(true);
   const loadOptionsRequestRef = useRef(0);
+  const exchangeLoadRequestRef = useRef(0);
   const submitLockRef = useRef(false);
   const mountedRef = useRef(true);
   const [pendingDeliveries, setPendingDeliveries] = useState<PendingDelivery[]>([]);
@@ -133,7 +138,7 @@ export default function DeliveriesPage() {
       const supabase = createClient();
       const [{ data: authData }, { data, error: loadError }] = await Promise.all([
         supabase.auth.getUser(),
-        supabase.from("pending_deliveries").select("id,organization_id,employee_id,requested_by,delivered_at,reason,notes,request_items,snapshot,status,stock_reserved,completed_delivery_id,created_at,employee:employees(full_name,registration)").in("status", ["pending_signature", "completed"]).order("created_at", { ascending: false }).limit(80),
+        supabase.from("pending_deliveries").select("id,organization_id,employee_id,requested_by,delivered_at,reason,notes,request_items,exchange_return_id,snapshot,status,stock_reserved,completed_delivery_id,created_at,employee:employees(full_name,registration)").in("status", ["pending_signature", "completed"]).order("created_at", { ascending: false }).limit(80),
       ]);
       if (authData.user) setCurrentUserId(authData.user.id);
       if (loadError) { setPendingError(friendlyError(loadError, "Não foi possível carregar as fichas pendentes.")); return; }
@@ -148,7 +153,10 @@ export default function DeliveriesPage() {
           const files = pendingPhotosRef.current.get(record.id);
           if (files?.length && record.completed_delivery_id) {
             const photoResult = await uploadTransactionPhotos(supabase, { files, recordId: record.completed_delivery_id, type: "delivery" });
-            if (photoResult.error) setPendingError("O recebimento foi registrado, mas as fotos não foram anexadas. Anexe-as depois na ficha da entrega.");
+            const returnPhotoResult = record.exchange_return_id
+              ? await uploadTransactionPhotos(supabase, { files, recordId: record.exchange_return_id, type: "return" })
+              : null;
+            if (photoResult.error || returnPhotoResult?.error) setPendingError("O recebimento foi registrado, mas uma ou mais fotos não foram anexadas. Anexe-as depois nas fichas da entrega/devolução.");
             pendingPhotosRef.current.delete(record.id);
           }
         }
@@ -198,6 +206,70 @@ export default function DeliveriesPage() {
     void loadVariants();
     return () => { active = false; };
   }, []);
+  useEffect(() => {
+    if (!exchangeEnabled || !employeeId) {
+      exchangeLoadRequestRef.current += 1;
+      setEmployeeHeldItems([]);
+      setExchangeLoading(false);
+      setExchangeLoadError("");
+      return;
+    }
+    let active = true;
+    const requestId = ++exchangeLoadRequestRef.current;
+    setExchangeLoading(true);
+    setExchangeLoadError("");
+    async function loadHeldItems() {
+      try {
+        const supabase = createClient();
+        const { data: deliveryData, error: deliveryError } = await supabase.from("deliveries")
+          .select("id")
+          .eq("employee_id", employeeId);
+        if (deliveryError) throw deliveryError;
+        const deliveryIds = (deliveryData ?? []).map((delivery) => delivery.id);
+        if (!deliveryIds.length) {
+          if (active && requestId === exchangeLoadRequestRef.current) setEmployeeHeldItems([]);
+          return;
+        }
+        const { data: deliveredData, error: deliveredError } = await supabase.from("delivery_items")
+          .select("id,quantity,material_id,variant_id,material:materials(name,unit),variant:material_variants(name,size)")
+          .in("delivery_id", deliveryIds);
+        if (deliveredError) throw deliveredError;
+        const deliveredItems = (deliveredData ?? []) as unknown as Array<Omit<EmployeeHeldItem, "returned" | "pending_return">>;
+        if (!deliveredItems.length) {
+          if (active && requestId === exchangeLoadRequestRef.current) setEmployeeHeldItems([]);
+          return;
+        }
+        const { data: returnData, error: returnError } = await supabase.from("return_items")
+          .select("delivery_item_id,quantity,destination,return:returns(term_signed_at)")
+          .in("delivery_item_id", deliveredItems.map((item) => item.id));
+        if (returnError) throw returnError;
+        const returnedByItem = new Map<string, number>();
+        const pendingByItem = new Map<string, number>();
+        for (const returned of (returnData ?? []) as unknown as Array<{ delivery_item_id: string | null; quantity: number; destination: string | null; return: { term_signed_at: string | null } | { term_signed_at: string | null }[] | null }>) {
+          if (!returned.delivery_item_id) continue;
+          const relatedReturn = Array.isArray(returned.return) ? returned.return[0] : returned.return;
+          const target = returned.destination === "not_returned" && !relatedReturn?.term_signed_at ? pendingByItem : returnedByItem;
+          target.set(returned.delivery_item_id, (target.get(returned.delivery_item_id) ?? 0) + Number(returned.quantity || 0));
+        }
+        const heldItems = deliveredItems.map((item) => ({
+          ...item,
+          quantity: Number(item.quantity) || 0,
+          returned: returnedByItem.get(item.id) ?? 0,
+          pending_return: pendingByItem.get(item.id) ?? 0,
+        })).filter((item) => item.quantity > item.returned + item.pending_return);
+        if (active && requestId === exchangeLoadRequestRef.current) setEmployeeHeldItems(heldItems);
+      } catch (caught) {
+        if (active && requestId === exchangeLoadRequestRef.current) {
+          setEmployeeHeldItems([]);
+          setExchangeLoadError(friendlyError(caught, "Não foi possível consultar os materiais vinculados ao colaborador."));
+        }
+      } finally {
+        if (active && requestId === exchangeLoadRequestRef.current) setExchangeLoading(false);
+      }
+    }
+    void loadHeldItems();
+    return () => { active = false; };
+  }, [exchangeEnabled, employeeId]);
   useEffect(() => { if (materialSuggestionsOpen !== null && items[materialSuggestionsOpen]?.material_id) setMaterialSuggestionsOpen(null); }, [items, materialSuggestionsOpen]);
   const normalizedEmployeeQuery = normalize(employeeQuery);
   const filteredEmployees = employees.filter((employee) => normalize(`${employee.full_name} ${employee.registration} ${employee.department ?? ""} ${employee.function_name ?? ""} ${employee.job_title ?? ""}`).includes(normalizedEmployeeQuery)).slice(0, 8);
@@ -241,13 +313,43 @@ export default function DeliveriesPage() {
     if (employeeChanged) {
       setItems([newDeliveryItem()]);
       setMaterialSuggestionsOpen(null);
+      setExchangeEnabled(false);
+      setEmployeeHeldItems([]);
+      setExchangeReturnReason("replacement");
     }
   }
   const selectedTemplate = templates.find((template) => employeeFunction && functionKey(template.name) === functionKey(employeeFunction));
   function loadFunctionMaterials() { if (!selectedTemplate) return; const missing: string[] = []; const loaded = selectedTemplate.items.map((templateItem) => { const material = materials.find((candidate) => candidate.id === templateItem.material_id) ?? materials.find((candidate) => normalize(candidate.name) === normalize(templateItem.material_name)); if (!material) { missing.push(templateItem.material_name); return null; } return { ...newDeliveryItem(), material_id: material.id, materialQuery: material.name, quantity: String(templateItem.quantity), expected_replacement_at: calculateReplacementDate(deliveredAt, material.replacement_interval_days) }; }).filter((item): item is DeliveryItem => item !== null); setItems(loaded.length ? loaded : [newDeliveryItem()]); setError(missing.length ? `Alguns materiais da função não foram encontrados no catálogo: ${missing.join(", ")}.` : ""); }
-  function selectMaterial(index: number, material: Material) { setItems((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, material_id: material.id, materialQuery: material.name, variant_id: "", quantity: "1", expected_replacement_at: calculateReplacementDate(deliveredAt, material.replacement_interval_days) } : item)); setMaterialSuggestionsOpen(null); }
+  function selectMaterial(index: number, material: Material) { setItems((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, material_id: material.id, materialQuery: material.name, variant_id: "", quantity: "1", expected_replacement_at: calculateReplacementDate(deliveredAt, material.replacement_interval_days), return_enabled: false, return_delivery_item_id: "", return_quantity: "1", return_equipment_condition: "good", return_destination: "stock", return_incident_type: "normal", return_incident_description: "", return_deduction_requested: false } : item)); setMaterialSuggestionsOpen(null); }
   function updateDeliveryDate(value: string) { setDeliveredAt(value); setItems((current) => current.map((item) => { const material = materials.find((candidate) => candidate.id === item.material_id); return { ...item, expected_replacement_at: calculateReplacementDate(value, material?.replacement_interval_days ?? null) }; })); }
   function updateItem(index: number, field: keyof DeliveryItem, value: string) { setItems((current) => current.map((item, itemIndex) => { if (itemIndex !== index) return item; const next = { ...item, [field]: value }; if (field === "variant_id" && value) { const variantStock = availableForVariant(item.material_id, value); next.quantity = variantStock > 0 ? String(Math.min(Math.max(Number(item.quantity) || 1, 1), variantStock)) : item.quantity; } return next; })); }
+  function availableHeldQuantity(heldItemId: string, currentIndex: number) {
+    const heldItem = employeeHeldItems.find((candidate) => candidate.id === heldItemId);
+    if (!heldItem) return 0;
+    const allocatedElsewhere = items.reduce((sum, item, index) => index !== currentIndex && item.return_enabled && item.return_delivery_item_id === heldItemId ? sum + (Number(item.return_quantity) || 0) : sum, 0);
+    return Math.max(0, heldItem.quantity - heldItem.returned - heldItem.pending_return - allocatedElsewhere);
+  }
+  function updateExchangeLine(index: number, field: keyof DeliveryItem, value: string | boolean) {
+    setItems((current) => current.map((item, itemIndex) => {
+      if (itemIndex !== index) return item;
+      const next = { ...item, [field]: value };
+      if (field === "return_enabled" && value === false) next.return_delivery_item_id = "";
+      if (field === "return_incident_type") {
+        const incident = String(value);
+        next.return_destination = incident === "normal" ? "stock" : incident === "loss" || incident === "theft" ? "not_returned" : "maintenance";
+        next.return_equipment_condition = incident === "normal" ? "good" : incident === "misuse" || incident === "damage" ? "damaged" : "unusable";
+        next.return_deduction_requested = incident !== "normal";
+      } else if (field === "return_equipment_condition" && item.return_incident_type === "normal") {
+        next.return_destination = value === "damaged" || value === "unusable" ? "maintenance" : "stock";
+      }
+      return next;
+    }));
+  }
+  function matchingHeldItems(item: DeliveryItem, index: number) {
+    if (!item.material_id || (variantsFor(item.material_id).length > 0 && !item.variant_id)) return [];
+    return employeeHeldItems.filter((heldItem) => heldItem.material_id === item.material_id
+      && (availableHeldQuantity(heldItem.id, index) > 0 || item.return_delivery_item_id === heldItem.id));
+  }
   const requestedByStockKey = items.reduce<Record<string, number>>((sum, item) => { const key = item.variant_id || item.material_id; const quantity = Number(item.quantity); if (key) sum[key] = (sum[key] ?? 0) + (Number.isFinite(quantity) ? quantity : 0); return sum; }, {});
   const formLoading = loading || variantsLoading;
   const hasInsufficientStock = items.some((item) => { const available = availableFor(item); const requested = requestedByStockKey[item.variant_id || item.material_id] ?? Number(item.quantity); return !item.material_id || !Number.isInteger(Number(item.quantity)) || available <= 0 || requested <= 0 || requested > available; });
@@ -272,7 +374,7 @@ export default function DeliveriesPage() {
   async function copyPendingLink(pendingId: string) {
     const link = activePendingLink?.id === pendingId ? activePendingLink : await generatePendingLink(pendingId);
     if (!link) return;
-    try { await navigator.clipboard.writeText(link.url); setPendingFeedback("Link copiado. Peça ao colaborador para conferir os itens e assinar no ato em que receber os materiais."); }
+    try { await navigator.clipboard.writeText(link.url); setPendingFeedback(link.snapshot.exchange_return_items?.length ? "Link copiado. Uma única assinatura confirma a entrega dos novos materiais e a devolução registrada." : "Link copiado. Peça ao colaborador para conferir os itens e assinar no ato em que receber os materiais."); }
     catch { setPendingError("Não foi possível copiar automaticamente. Selecione e copie o link exibido abaixo."); }
   }
   async function printPendingSheet(pending: PendingDelivery) {
@@ -320,7 +422,7 @@ export default function DeliveriesPage() {
     setPendingBusyId(pendingId); setPendingError(""); setPendingFeedback("");
     const { error: cancelError } = await createClient().rpc("cancel_pending_delivery", { p_pending_delivery_id: pendingId });
     if (cancelError) setPendingError(friendlyError(cancelError, "Não foi possível cancelar a ficha pendente."));
-    else { setPendingFeedback("Ficha cancelada. A reserva foi liberada e os materiais voltaram a ficar disponíveis."); setActivePendingLink((current) => current?.id === pendingId ? null : current); window.dispatchEvent(new Event("stock-reservation-updated")); void refreshPendingDeliveries(); }
+    else { const pending = pendingDeliveries.find((record) => record.id === pendingId); const photosWereSelected = pendingPhotosRef.current.has(pendingId); pendingPhotosRef.current.delete(pendingId); setPendingFeedback(pending?.exchange_return_id ? `Entrega cancelada e saldo liberado. A devolução já recebida permanece registrada e pode ser assinada pela ficha de devoluções.${photosWereSelected ? " As fotos selecionadas não foram anexadas; adicione-as depois às fichas correspondentes." : ""}` : "Ficha cancelada. A reserva foi liberada e os materiais voltaram a ficar disponíveis."); setActivePendingLink((current) => current?.id === pendingId ? null : current); window.dispatchEvent(new Event("stock-reservation-updated")); void refreshPendingDeliveries(); }
     setPendingBusyId("");
   }
   async function submit(event: FormEvent) {
@@ -349,6 +451,23 @@ export default function DeliveriesPage() {
       setError("Selecione a numeração ou variação obrigatória do material.");
       return;
     }
+    const selectedReturnLines = items.filter((item) => item.return_enabled);
+    if (selectedReturnLines.some((item) => !item.return_delivery_item_id)) {
+      setError("Selecione qual material vinculado está sendo devolvido em cada troca marcada.");
+      return;
+    }
+    if (selectedReturnLines.some((item) => {
+      const lineIndex = items.indexOf(item);
+      const quantity = Number(item.return_quantity);
+      return !Number.isInteger(quantity) || quantity <= 0 || quantity > availableHeldQuantity(item.return_delivery_item_id, lineIndex);
+    })) {
+      setError("Confira a quantidade dos materiais que estão sendo devolvidos.");
+      return;
+    }
+    if (new Set(selectedReturnLines.map((item) => item.return_delivery_item_id)).size !== selectedReturnLines.length) {
+      setError("O mesmo material vinculado não pode ser devolvido em mais de uma linha.");
+      return;
+    }
     if (items.some((item) => item.material_id && availableFor(item) <= 0)) {
       setError("Não há lote com CA e ensaio válidos para um dos materiais na data da entrega.");
       return;
@@ -362,18 +481,38 @@ export default function DeliveriesPage() {
     setSaving(true);
     try {
       const supabase = createClient();
-      const { data: pendingId, error: prepareError } = await supabase.rpc("prepare_delivery_for_signature", {
-        p_employee_id: employeeId,
-        p_reason: reason,
-        p_delivered_at: deliveredAt,
-        p_items: items.map((item) => ({
-          material_id: item.material_id,
-          variant_id: item.variant_id || null,
-          quantity: Number(item.quantity),
-          expected_replacement_at: item.expected_replacement_at || null,
-        })),
-        p_notes: notes || null,
-      });
+      const deliveryPayload = items.map((item) => ({
+        material_id: item.material_id,
+        variant_id: item.variant_id || null,
+        quantity: Number(item.quantity),
+        expected_replacement_at: item.expected_replacement_at || null,
+      }));
+      const returnPayload = selectedReturnLines.map((item) => ({
+        delivery_item_id: item.return_delivery_item_id,
+        quantity: Number(item.return_quantity),
+        equipment_condition: item.return_equipment_condition,
+        destination: item.return_destination,
+        incident_type: item.return_incident_type,
+        incident_description: item.return_incident_description || null,
+        deduction_requested: item.return_deduction_requested,
+      }));
+      const { data: pendingId, error: prepareError } = selectedReturnLines.length
+        ? await supabase.rpc("prepare_delivery_exchange_for_signature", {
+            p_employee_id: employeeId,
+            p_delivery_reason: reason,
+            p_delivered_at: deliveredAt,
+            p_delivery_items: deliveryPayload,
+            p_notes: notes || null,
+            p_return_reason: exchangeReturnReason,
+            p_return_items: returnPayload,
+          })
+        : await supabase.rpc("prepare_delivery_for_signature", {
+            p_employee_id: employeeId,
+            p_reason: reason,
+            p_delivered_at: deliveredAt,
+            p_items: deliveryPayload,
+            p_notes: notes || null,
+          });
       if (prepareError || !pendingId) {
         setError(prepareError?.message.includes("Estoque insuficiente") ? "Estoque insuficiente para um dos materiais selecionados." : friendlyError(prepareError, "Não foi possível preparar a ficha para assinatura."));
         return;
@@ -383,14 +522,14 @@ export default function DeliveriesPage() {
       const { error: historyFlagError } = await supabase.rpc("enable_pending_delivery_history_entry", { p_pending_delivery_id: pendingKey });
       if (historyFlagError) {
         const { error: cancelError } = await supabase.rpc("cancel_pending_delivery", { p_pending_delivery_id: pendingKey });
-        setError(`${friendlyError(historyFlagError, "Não foi possível registrar a entrega no histórico.")}${cancelError ? " A ficha ficou pendente e precisa ser cancelada manualmente." : " A ficha foi cancelada e a reserva de estoque foi liberada."}`);
+        setError(`${friendlyError(historyFlagError, "Não foi possível registrar a entrega no histórico.")}${cancelError ? " A ficha ficou pendente e precisa ser cancelada manualmente." : selectedReturnLines.length ? " A entrega foi cancelada e a reserva liberada; a devolução já recebida permanece registrada e pendente de assinatura." : " A ficha foi cancelada e a reserva de estoque foi liberada."}`);
         if (cancelError) void refreshPendingDeliveries();
         else window.dispatchEvent(new Event("stock-reservation-updated"));
         return;
       }
       if (photoFiles.length) pendingPhotosRef.current.set(pendingKey, photoFiles);
       const link = await generatePendingLink(pendingKey);
-      setSuccess(link ? "Recibo gerado. Imprima-o ou envie o link. Os materiais ficam reservados enquanto aguardam assinatura; se o link vencer sem assinatura, a ficha será cancelada e o saldo liberado na próxima verificação automática, feita a cada minuto." : "Recibo salvo como pendente e materiais reservados. Gere um link para iniciar o prazo de assinatura ou cancele a ficha para liberar o saldo.");
+      setSuccess(link ? selectedReturnLines.length ? "Entrega e devolução registradas na mesma operação. Envie o link: uma assinatura confirma os dois registros; o saldo dos novos itens fica reservado até a confirmação." : "Recibo gerado. Imprima-o ou envie o link. Os materiais ficam reservados enquanto aguardam assinatura; se o link vencer sem assinatura, a ficha será cancelada e o saldo liberado na próxima verificação automática, feita a cada minuto." : "Recibo salvo como pendente e materiais reservados. Gere um link para iniciar o prazo de assinatura ou cancele a ficha para liberar o saldo.");
       setEmployeeId("");
       setEmployeeFunction("");
       setEmployeeQuery("");
@@ -398,6 +537,8 @@ export default function DeliveriesPage() {
       setNotes("");
       setPhotoFiles([]);
       setReason("admission");
+      setExchangeEnabled(false);
+      setExchangeReturnReason("replacement");
       void refreshPendingDeliveries();
     } catch (unexpectedError) {
       setError(friendlyError(unexpectedError, "Não foi possível preparar a ficha para assinatura."));
@@ -420,7 +561,7 @@ export default function DeliveriesPage() {
         const material = allMaterials.find((candidate) => candidate.id === request.material_id);
         const variant = variants.find((candidate) => candidate.id === request.variant_id);
         return `${request.quantity}× ${material?.name || "Material"}${variant ? ` · ${variant.size || variant.name}` : ""}`;
-      }).join("; ");
+      }).join("; ") + (pending.exchange_return_id ? " · inclui devolução vinculada" : "");
       return <article className="pending-delivery-card" key={pending.id}><div className="pending-delivery-copy"><strong>{employee}</strong><small>{new Date(`${pending.delivered_at}T12:00:00`).toLocaleDateString("pt-BR")} · {reasons.find(([value]) => value === pending.reason)?.[1] || pending.reason}</small><p>{itemSummary}</p><span className="delivery-term-status pending">Aguardando assinatura · {pending.stock_reserved ? "saldo reservado" : "ficha anterior sem reserva"}</span></div><div className="pending-delivery-actions"><button type="button" className="action-button" onClick={() => void copyPendingLink(pending.id)} disabled={Boolean(pendingBusyId)} aria-busy={pendingLinkBusyId === pending.id}>{pendingLinkBusyId === pending.id ? <><LoaderCircle className="spin" size={14} aria-hidden="true" /> Gerando link...</> : "Copiar link"}</button><button type="button" className="action-button" onClick={() => void printPendingSheet(pending)} disabled={Boolean(pendingBusyId)}>Imprimir ficha para assinatura</button>{canManage && <label className="action-button upload-term-button">{pendingBusyId === pending.id ? "Enviando..." : "Anexar ficha assinada"}<input type="file" accept="application/pdf,image/jpeg,image/png,image/webp" onChange={(event) => void uploadPhysicalSignature(pending, event)} disabled={Boolean(pendingBusyId)} /></label>}{canManage && <button type="button" className="action-button" onClick={() => void cancelPending(pending.id)} disabled={Boolean(pendingBusyId)}>Cancelar ficha</button>}</div></article>;
     })}</div></section>}
     {printSnapshot && <DeliveryTermPrintSheet snapshot={printSnapshot} />}
@@ -433,6 +574,15 @@ export default function DeliveriesPage() {
           <label>Motivo<select value={reason} onChange={(event) => setReason(event.target.value)}>{reasons.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
         </div>
         <small className="employee-function-info">Toda entrega será incluída automaticamente no histórico do colaborador após a assinatura.</small>
+        <section className="delivery-exchange-panel" aria-label="Devolução ou troca de material">
+          <label className="delivery-exchange-toggle"><input type="checkbox" checked={exchangeEnabled} disabled={!employeeId || saving} onChange={(event) => { const enabled = event.target.checked; setExchangeEnabled(enabled); if (!enabled) setItems((current) => current.map((item) => ({ ...item, return_enabled: false, return_delivery_item_id: "" }))); }} /><span><strong>Registrar devolução/troca nesta entrega</strong><small>Se o colaborador entregar um item que já está vinculado a ele, registre os dois movimentos em uma única ficha e assinatura.</small></span></label>
+          {exchangeEnabled && employeeId && <div className="delivery-exchange-options">
+            <p>Os itens devolvidos serão registrados separadamente no histórico. Material perdido/furtado não volta ao estoque; itens recebidos fisicamente seguem o destino indicado. Se a entrega for cancelada ou o link vencer, a devolução já recebida permanece registrada.</p>
+            <label>Motivo da devolução<select value={exchangeReturnReason} onChange={(event) => setExchangeReturnReason(event.target.value)}>{returnReasons.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
+            {exchangeLoading && <small>Consultando os materiais vinculados ao colaborador…</small>}
+            {exchangeLoadError && <small className="delivery-exchange-error">{exchangeLoadError}</small>}
+          </div>}
+        </section>
         <div className="delivery-items-header"><div><h3>Equipamentos entregues</h3><p>O sistema aplica FEFO e seleciona somente lotes com documentação válida.</p></div>{selectedTemplate && <button type="button" className="template-load-button" onClick={loadFunctionMaterials}>Carregar materiais da função</button>}<button type="button" className="secondary-button" onClick={() => setItems((current) => [...current, newDeliveryItem()])}><Plus size={15} /> Adicionar item</button></div>
         <div className="delivery-items">{items.map((item, index) => {
           const selectedMaterial = materials.find((material) => material.id === item.material_id);
@@ -445,6 +595,9 @@ export default function DeliveriesPage() {
           const firstLot = waitingForVariant ? undefined : eligibleLots[0];
           const firstCertificate = firstLot?.ca_number ? caCertificates[firstLot.ca_number] : undefined;
           const caExpiry = firstCertificate?.valid_until || firstLot?.ca_expires_at;
+          const heldMatches = exchangeEnabled ? matchingHeldItems(item, index) : [];
+          const selectedHeldItem = employeeHeldItems.find((heldItem) => heldItem.id === item.return_delivery_item_id);
+          const availableHeld = selectedHeldItem ? availableHeldQuantity(selectedHeldItem.id, index) : 0;
           return <div className="delivery-item-row" key={`${index}-${item.material_id}`}>
             <span className="item-index">{index + 1}</span>
             <label className="material-picker">Material
@@ -473,11 +626,34 @@ export default function DeliveriesPage() {
             <label>Quantidade<input type="number" min={item.material_id && available <= 0 ? undefined : 1} max={item.material_id ? available : undefined} value={item.quantity} onChange={(event) => updateItem(index, "quantity", item.material_id && available > 0 ? String(Math.min(Number(event.target.value) || 1, available)) : event.target.value)} required disabled={Boolean(item.material_id && (available <= 0 || waitingForVariant))} /></label>
             {!isTestable && <label>Troca prevista (automática)<input type="date" value={item.expected_replacement_at} onChange={(event) => updateItem(index, "expected_replacement_at", event.target.value)} readOnly placeholder="Configure no material" /></label>}
             {items.length > 1 && <button type="button" className="remove-item" aria-label={`Remover item ${index + 1}`} onClick={() => setItems((current) => current.filter((_, itemIndex) => itemIndex !== index))}><Trash2 size={17} /></button>}
+            {exchangeEnabled && item.material_id && <section className="delivery-exchange-line">
+              <strong>Devolução do material vinculado</strong>
+              {exchangeLoading && <small>Consultando itens do colaborador…</small>}
+              {!exchangeLoading && !exchangeLoadError && !heldMatches.length && <small>Nenhum item equivalente disponível para devolução. Esta entrega seguirá sem devolução vinculada.</small>}
+              {heldMatches.length > 0 && <>
+                <label className="delivery-exchange-choice"><input type="checkbox" checked={item.return_enabled} onChange={(event) => updateExchangeLine(index, "return_enabled", event.target.checked)} /><span>Registrar também a devolução deste material</span></label>
+                {item.return_enabled && <div className="delivery-exchange-fields">
+                  <label>Material atualmente com o colaborador<select value={item.return_delivery_item_id} onChange={(event) => {
+                    const nextId = event.target.value;
+                    const nextAvailable = availableHeldQuantity(nextId, index);
+                    updateExchangeLine(index, "return_delivery_item_id", nextId);
+                    updateExchangeLine(index, "return_quantity", String(Math.max(1, Math.min(Number(item.return_quantity) || 1, nextAvailable || 1))));
+                  }} required><option value="">Selecione o material que será devolvido</option>{heldMatches.map((heldItem) => <option key={heldItem.id} value={heldItem.id}>{heldItem.material?.name || "Material"}{heldItem.variant ? ` · ${heldItem.variant.size || heldItem.variant.name}` : ""} · {availableHeldQuantity(heldItem.id, index)} {heldItem.material?.unit || "un."} disponíveis</option>)}</select></label>
+                  {selectedHeldItem && <>
+                    <label>Quantidade devolvida<input type="number" min="1" max={availableHeld} value={item.return_quantity} onChange={(event) => updateExchangeLine(index, "return_quantity", event.target.value)} required /></label>
+                    <label>Condição<select value={item.return_equipment_condition} onChange={(event) => updateExchangeLine(index, "return_equipment_condition", event.target.value)}><option value="good">Bom</option><option value="used">Usado</option><option value="damaged">Danificado</option><option value="unusable">Inutilizado</option></select></label>
+                    <label>Destino<select value={item.return_destination} disabled={item.return_destination === "not_returned"} onChange={(event) => updateExchangeLine(index, "return_destination", event.target.value)}>{item.return_destination === "not_returned" ? <option value="not_returned">Não devolvido</option> : <>{item.return_incident_type === "normal" && item.return_equipment_condition !== "damaged" && item.return_equipment_condition !== "unusable" && <option value="stock">Retorno ao estoque</option>}<option value="maintenance">Manutenção</option><option value="disposal">Descarte</option></>}</select></label>
+                    <label>Ocorrência<select value={item.return_incident_type} onChange={(event) => updateExchangeLine(index, "return_incident_type", event.target.value)}>{Object.entries(returnIncidentLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
+                    {item.return_incident_type !== "normal" && <label className="delivery-exchange-description">Descrição da ocorrência<textarea value={item.return_incident_description} onChange={(event) => updateExchangeLine(index, "return_incident_description", event.target.value)} rows={2} /></label>}
+                  </>}
+                </div>}
+              </>}
+            </section>}
           </div>;
         })}</div>
-        <div className="transaction-photo-field"><div><strong>Fotos da entrega</strong><span>Opcional: registre os materiais entregues.</span></div><label className="action-button upload-term-button">Adicionar fotos<input type="file" accept="image/jpeg,image/png,image/webp" multiple onChange={selectPhotos} /></label>{photoFiles.length > 0 && <div className="transaction-photo-list">{photoFiles.map((file, index) => <span key={`${file.name}-${index}`}>{file.name}<button type="button" onClick={() => setPhotoFiles((current) => current.filter((_, fileIndex) => fileIndex !== index))}>×</button></span>)}</div>}</div>
+        <div className="transaction-photo-field"><div><strong>{exchangeEnabled ? "Fotos da troca" : "Fotos da entrega"}</strong><span>{exchangeEnabled ? "Opcional: as imagens serão anexadas aos registros da entrega e da devolução após a assinatura." : "Opcional: registre os materiais entregues."}</span></div><label className="action-button upload-term-button">Adicionar fotos<input type="file" accept="image/jpeg,image/png,image/webp" multiple onChange={selectPhotos} /></label>{photoFiles.length > 0 && <div className="transaction-photo-list">{photoFiles.map((file, index) => <span key={`${file.name}-${index}`}>{file.name}<button type="button" onClick={() => setPhotoFiles((current) => current.filter((_, fileIndex) => fileIndex !== index))}>×</button></span>)}</div>}</div>
         <label>Observações<textarea value={notes} onChange={(event) => setNotes(event.target.value)} placeholder="Termo, condições ou observações da entrega" rows={3} /></label>
-        <div className="modal-actions"><Link className="secondary-button" href="/stock">Consultar estoque</Link><button className="primary-button" disabled={saving || loading || !employees.length || !materials.length || !selectedEmployee?.base_id || hasInsufficientStock || hasMissingRequiredVariant}>{saving ? "Gerando ficha..." : "Gerar ficha para assinatura"}<Check size={16} /></button></div>
+        <div className="modal-actions"><Link className="secondary-button" href="/stock">Consultar estoque</Link><button className="primary-button" disabled={saving || loading || !employees.length || !materials.length || !selectedEmployee?.base_id || hasInsufficientStock || hasMissingRequiredVariant}>{saving ? "Gerando ficha..." : items.some((item) => item.return_enabled) ? "Gerar ficha de entrega e devolução" : "Gerar ficha para assinatura"}<Check size={16} /></button></div>
       </form>
     </section>
     <RecentDeliveries onPrintTerm={printDeliverySheet} />

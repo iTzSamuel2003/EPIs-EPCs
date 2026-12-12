@@ -6007,3 +6007,26 @@ html,body{max-width:100%;overflow-x:hidden}
   .tst-employee-sheets-list .term-document-actions{display:grid;grid-template-columns:1fr;}
   .employee-term-menu-panel{max-width:calc(100vw - 32px);}
 }
+.delivery-exchange-panel{display:grid;gap:12px;padding:15px;border:1px solid #e6e2f7;border-radius:10px;background:#fbfaff;}
+.delivery-exchange-toggle{display:flex!important;align-items:flex-start;gap:10px!important;color:#344057!important;cursor:pointer;}
+.delivery-exchange-toggle input,.delivery-exchange-choice input{width:17px!important;height:17px;flex:0 0 17px;margin:2px 0 0;accent-color:#7762d6;}
+.delivery-exchange-toggle span{display:grid;gap:4px;}
+.delivery-exchange-toggle strong{font-size:12px;}
+.delivery-exchange-toggle small,.delivery-exchange-options>p,.delivery-exchange-options>small{color:#7f8ba2;font-size:10px;line-height:1.5;font-weight:400;}
+.delivery-exchange-options{display:grid;grid-template-columns:minmax(0,1fr) minmax(220px,.55fr);align-items:end;gap:10px;padding-top:10px;border-top:1px solid #eeeaf8;}
+.delivery-exchange-options>p{grid-column:1/-1;margin:0;}
+.delivery-exchange-options label,.delivery-exchange-fields label{display:grid;gap:6px;color:#536078;font-size:10px;font-weight:600;}
+.delivery-exchange-error{grid-column:1/-1;color:#b5473c!important;}
+.delivery-exchange-line{grid-column:1/-1;display:grid;gap:10px;min-width:0;padding:12px;border:1px solid #e7e3f6;border-radius:8px;background:#fff;}
+.delivery-exchange-line>strong{color:#4f438d;font-size:11px;}
+.delivery-exchange-line>small{color:#7f8ba2;font-size:10px;line-height:1.45;}
+.delivery-exchange-choice{display:flex!important;align-items:center;gap:8px!important;cursor:pointer;}
+.delivery-exchange-choice span{color:#536078;font-size:10px;}
+.delivery-exchange-fields{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;}
+.delivery-item-row .delivery-exchange-fields>label{grid-column:auto!important;min-width:0;}
+.delivery-exchange-description{grid-column:1/-1;}
+@media(max-width:760px){
+  .delivery-exchange-options,.delivery-exchange-fields{grid-template-columns:minmax(0,1fr);}
+  .delivery-exchange-options>p,.delivery-exchange-error,.delivery-exchange-description{grid-column:1;}
+  .delivery-item-row .delivery-exchange-fields>label{grid-column:1!important;}
+}

@@ -21,6 +21,9 @@ type Snapshot = {
   version: number;
   type: "delivery" | "return" | "deduction" | "witness";
   pre_delivery_signature?: boolean;
+  exchange_return_items?: Array<Record<string, unknown>>;
+  exchange_return_reason?: string | null;
+  exchange_return_date?: string | null;
   organization_id?: string;
   organization_name: string;
   organization_logo_url?: string | null;
@@ -143,8 +146,9 @@ function pdfPalette(organizationName: string) {
 
 async function createPreDeliverySignedPdf(snapshot: Snapshot, signatureBytes: Uint8Array, signerName: string, signerCpf: string, signedAt: Date, linkId: string) {
   const document = await PDFDocument.create();
-  document.setTitle(`Ficha de EPI - ${snapshot.employee_name}`);
-  document.setSubject(`Recebimento de EPI com assinatura eletrônica. Registro ${linkId}.`);
+  const hasExchangeReturn = Boolean(snapshot.exchange_return_items?.length);
+  document.setTitle(`${hasExchangeReturn ? "Ficha de entrega e devolução" : "Ficha de EPI"} - ${snapshot.employee_name}`);
+  document.setSubject(`${hasExchangeReturn ? "Entrega e devolução de EPI" : "Recebimento de EPI"} com assinatura eletrônica. Registro ${linkId}.`);
   document.setCreator("EPIS+ Gestão inteligente");
   const regular = await document.embedFont(StandardFonts.Helvetica);
   const bold = await document.embedFont(StandardFonts.HelveticaBold);
@@ -198,10 +202,10 @@ async function createPreDeliverySignedPdf(snapshot: Snapshot, signatureBytes: Ui
     target.drawRectangle({ x: 0, y: top - 101, width: pageSize[0], height: 5, color: accent });
     const headingWidth = width - (logo ? 160 : 0);
     target.drawText(pdfText(renderText(snapshot.organization_name).toUpperCase()), { x: margin, y: top - 35, size: 11, font: bold, color: ink, maxWidth: headingWidth });
-    const title = pdfText("FICHA DE EPI - EQUIPAMENTO DE PROTEÇÃO INDIVIDUAL");
+    const title = pdfText(hasExchangeReturn ? "FICHA DE ENTREGA E DEVOLUÇÃO DE EPI / EPC" : "FICHA DE EPI - EQUIPAMENTO DE PROTEÇÃO INDIVIDUAL");
     const titleSize = Math.min(12, (headingWidth - 4) * 11.7 / bold.widthOfTextAtSize(title, 11.7));
     target.drawText(title, { x: margin, y: top - 60, size: titleSize, font: bold, color: colors.secondary, maxWidth: headingWidth });
-    target.drawText(pdfText("RECIBO DE ENTREGA E RESPONSABILIDADE"), { x: margin, y: top - 78, size: 8, font: regular, color: muted });
+    target.drawText(pdfText(hasExchangeReturn ? "RECIBO DE ENTREGA E REGISTRO DE DEVOLUÇÃO" : "RECIBO DE ENTREGA E RESPONSABILIDADE"), { x: margin, y: top - 78, size: 8, font: regular, color: muted });
     if (logo) {
       const scale = Math.min(138 / logo.width, 57 / logo.height);
       const imageWidth = logo.width * scale;
@@ -248,8 +252,7 @@ async function createPreDeliverySignedPdf(snapshot: Snapshot, signatureBytes: Ui
     return Math.max(31, 23 + valueHeight);
   }
 
-  function drawTableHeader() {
-    const labels = ["DATA", "DESCRIÇÃO DO EQUIPAMENTO", "QUANT.", "TAM.", "Nº CA / ENSAIO"];
+  function drawTableHeader(labels = ["DATA", "DESCRIÇÃO DO EQUIPAMENTO", "QUANT.", "TAM.", "Nº CA / ENSAIO"]) {
     const widths = [52, 180, 48, 40, 191];
     const height = 27;
     let x = margin;
@@ -299,11 +302,12 @@ async function createPreDeliverySignedPdf(snapshot: Snapshot, signatureBytes: Ui
   y -= 5;
 
   const declaration = "Declaro que recebi os equipamentos de proteção relacionados nesta ficha e que fui orientado(a) sobre seu uso, finalidade, limitações, guarda e conservação, conforme as medidas de prevenção da organização e as NR-06 e NR-01. Comprometo-me a utilizar corretamente os equipamentos, seguir as orientações recebidas, comunicar danos ou alterações e devolvê-los quando solicitado, inclusive em caso de substituição, mudança de função ou desligamento.\nEstou ciente de que situações de perda, extravio, dano ou uso inadequado serão apuradas individualmente. Qualquer ressarcimento ou desconto dependerá da apuração e dos requisitos legais aplicáveis; esta declaração, por si só, não autoriza desconto automático.";
-  const declarationLines = wrappedLines(declaration, regular, 7.2, width - 18);
+  const exchangeDeclaration = hasExchangeReturn ? "\nConfirmo também que os itens relacionados na seção de devolução correspondem ao material que entreguei nesta troca, conforme condição e destino registrados." : "";
+  const declarationLines = wrappedLines(declaration + exchangeDeclaration, regular, 7.2, width - 18);
   const declarationHeight = declarationLines.length * 9.5 + 26;
   page.drawRectangle({ x: margin, y: y - declarationHeight, width, height: declarationHeight, color: colors.surface, borderColor: border, borderWidth: 0.7 });
   page.drawText(pdfText("DECLARAÇÃO DE RECEBIMENTO E RESPONSABILIDADE"), { x: margin + 9, y: y - 13, size: 7.3, font: bold, color: ink });
-  drawWrapped(declaration, margin + 9, y - 26, width - 18, 7.2, regular, ink, 9.5);
+  drawWrapped(declaration + exchangeDeclaration, margin + 9, y - 26, width - 18, 7.2, regular, ink, 9.5);
   y -= declarationHeight + 9;
 
   const signatureBoxWidth = 250;
@@ -318,7 +322,7 @@ async function createPreDeliverySignedPdf(snapshot: Snapshot, signatureBytes: Ui
   page.drawText(pdfText(renderText(signerName)), { x: margin + 4, y: signatureTop - 59, size: 8, font: bold, color: ink });
   page.drawText(pdfText(`CPF ${maskedCpf(signerCpf)} · Assinado em ${new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeStyle: "short", timeZone: "America/Cuiaba" }).format(signedAt)}`), { x: margin + 4, y: signatureTop - 70, size: 6.5, font: regular, color: muted });
   page.drawText(pdfText("ASSINATURA ELETRÔNICA DO COLABORADOR"), { x: margin + signatureBoxWidth + 14, y: signatureTop - 30, size: 7.2, font: bold, color: ink, maxWidth: width - signatureBoxWidth - 14 });
-  drawWrapped("A assinatura confirma o recebimento e a ciência sobre todos os itens listados nesta ficha.", margin + signatureBoxWidth + 14, signatureTop - 44, width - signatureBoxWidth - 14, 7, regular, muted, 9);
+  drawWrapped(hasExchangeReturn ? "A assinatura confirma o recebimento dos novos materiais e a ciência dos itens devolvidos nesta ficha." : "A assinatura confirma o recebimento e a ciência sobre todos os itens listados nesta ficha.", margin + signatureBoxWidth + 14, signatureTop - 44, width - signatureBoxWidth - 14, 7, regular, muted, 9);
   drawWrapped("O sistema registra o aceite, a identificação informada, a data/hora e os itens desta ficha para rastreabilidade do fornecimento de EPI, conforme NR-06, item 6.5.1(d). Esta assinatura eletrônica por link individual não utiliza certificado ICP-Brasil.", margin + signatureBoxWidth + 14, signatureTop - 64, width - signatureBoxWidth - 14, 6.1, regular, muted, 7.2);
   y = signatureTop - signatureBoxHeight - 9;
 
@@ -344,6 +348,30 @@ async function createPreDeliverySignedPdf(snapshot: Snapshot, signatureBytes: Ui
       renderText(item.size) || "—",
       compliance || "—",
     ]);
+  }
+
+  if (hasExchangeReturn) {
+    if (y < 120) addPage();
+    const returnTitle = `MATERIAIS DEVOLVIDOS NESTA TROCA${snapshot.exchange_return_reason ? ` · ${formatReason(snapshot.exchange_return_reason)}` : ""}`;
+    page.drawText(pdfText(returnTitle), { x: margin, y, size: 8.5, font: bold, color: ink, maxWidth: width });
+    y -= 10;
+    drawTableHeader(["DATA", "DESCRIÇÃO DO EQUIPAMENTO", "QUANT.", "TAM.", "CONDIÇÃO / OCORRÊNCIA / DESTINO"]);
+    for (const rawItem of snapshot.exchange_return_items ?? []) {
+      const item = object(rawItem);
+      const condition = conditionLabels[renderText(item.condition)] || renderText(item.condition);
+      const destination = destinationLabels[renderText(item.destination)] || renderText(item.destination);
+      const incident = item.incident_type && item.incident_type !== "normal"
+        ? incidentLabels[renderText(item.incident_type)] || renderText(item.incident_type)
+        : "";
+      const details = [condition, incident, renderText(item.incident_description), destination && `Destino: ${destination}`].filter(Boolean).join(" · ");
+      drawTableRow([
+        dateLabel(snapshot.exchange_return_date || snapshot.date),
+        renderText(item.material) || "Material",
+        `${Number(item.quantity) || 0} ${renderText(item.unit) || "un."}`,
+        renderText(item.size) || "—",
+        details || "—",
+      ]);
+    }
   }
 
   if (snapshot.notes) {
@@ -1199,6 +1227,23 @@ Deno.serve(async (request) => {
     return respond({ error: "O tipo de autorização não corresponde ao link. Solicite um novo link ao RH." }, 409, origin);
   }
 
+  let hasExchangeReturn = false;
+  if (link.pending_delivery_id) {
+    const { data: pending, error: pendingError } = await admin.from("pending_deliveries")
+      .select("status,exchange_return_id")
+      .eq("id", link.pending_delivery_id)
+      .eq("organization_id", link.organization_id)
+      .eq("employee_id", link.employee_id)
+      .maybeSingle();
+    if (pendingError || !pending || pending.status !== "pending_signature") {
+      return respond({ error: "Esta ficha não está mais pendente de assinatura." }, 410, origin);
+    }
+    hasExchangeReturn = Boolean(pending.exchange_return_id);
+    if (hasExchangeReturn !== Boolean(snapshot.exchange_return_items?.length)) {
+      return respond({ error: "A ficha de troca mudou desde a criação deste link. Solicite um novo link ao responsável." }, 409, origin);
+    }
+  }
+
   let witnessRefusalRecordId = "";
   if (link.refusal_witness_id) {
     const { data: witness, error: witnessError } = await admin.from("return_deduction_refusal_witnesses")
@@ -1216,8 +1261,7 @@ Deno.serve(async (request) => {
     if (link.refusal_witness_id) {
       // The witness row and its parent record were validated above.
     } else if (link.pending_delivery_id) {
-      const { data: pending, error: pendingError } = await admin.from("pending_deliveries").select("status").eq("id", link.pending_delivery_id).eq("organization_id", link.organization_id).maybeSingle();
-      if (pendingError || !pending || pending.status !== "pending_signature") return respond({ error: "Esta ficha não está mais pendente de assinatura." }, 410, origin);
+      // The pending record and any linked return were validated above.
     } else if (link.deduction_case_id) {
       const { data: deductionCase, error: caseError } = await admin.from("return_deduction_cases")
         .select("status,signed_at,approved_amount")
@@ -1280,7 +1324,10 @@ Deno.serve(async (request) => {
   const { error: uploadError } = await admin.storage.from("delivery-terms").upload(path, pdfBytes, { contentType: "application/pdf", upsert: false });
   if (uploadError) return respond({ error: "Não foi possível salvar o documento assinado. Tente novamente." }, 500, origin);
 
-  const completionFunction = link.refusal_witness_id ? "complete_employee_witness_signature" : link.deduction_case_id ? "complete_employee_deduction_signature" : "complete_employee_term_signature";
+  const completionFunction = link.refusal_witness_id ? "complete_employee_witness_signature"
+    : link.deduction_case_id ? "complete_employee_deduction_signature"
+    : hasExchangeReturn ? "complete_employee_exchange_signature"
+    : "complete_employee_term_signature";
   const { data: completedAt, error: completeError } = await admin.rpc(completionFunction, {
     p_link_id: link.id,
     p_signature_file_path: path,
@@ -1305,5 +1352,5 @@ Deno.serve(async (request) => {
       : "Não foi possível registrar a assinatura agora. Ela não foi salva e o estoque não foi baixado. Tente novamente em instantes; se o erro continuar, avise o responsável pelo controle." }, 500, origin);
   }
 
-  return respond({ success: true, signed_at: completedAt, signature_kind: link.refusal_witness_id ? "witness" : null }, 200, origin);
+  return respond({ success: true, signed_at: completedAt, signature_kind: link.refusal_witness_id ? "witness" : hasExchangeReturn ? "exchange" : null }, 200, origin);
 });
