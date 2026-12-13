@@ -351,7 +351,8 @@ async function createPreDeliverySignedPdf(snapshot: Snapshot, signatureBytes: Ui
   }
 
   if (hasExchangeReturn) {
-    if (y < 120) addPage();
+    if (y < 140) addPage();
+    y -= 12;
     const returnTitle = `MATERIAIS DEVOLVIDOS NESTA TROCA${snapshot.exchange_return_reason ? ` · ${formatReason(snapshot.exchange_return_reason)}` : ""}`;
     page.drawText(pdfText(returnTitle), { x: margin, y, size: 8.5, font: bold, color: ink, maxWidth: width });
     y -= 10;
