@@ -23,11 +23,13 @@ type FunctionTemplate = { id: string; name: string; contract_scenario: { source_
 type AnnexSetting = { annex_number: string; active: boolean };
 type MaterialContractAnnex = ContractAnnexAssociation & { material_id: string };
 type DeliverySnapshot = DeliveryTermSnapshot;
-type PendingDelivery = { id: string; organization_id: string; employee_id: string; requested_by: string; delivered_at: string; reason: string; notes: string | null; request_items: Array<{ material_id: string; variant_id: string | null; quantity: number; expected_replacement_at: string | null }>; exchange_return_id: string | null; snapshot: DeliverySnapshot | null; status: "pending_signature" | "completed" | "cancelled"; stock_reserved: boolean; completed_delivery_id: string | null; created_at: string; employee: { full_name: string; registration: string | null } | null };
+type PendingDelivery = { id: string; organization_id: string; employee_id: string; requested_by: string; delivered_at: string; reason: string; notes: string | null; request_items: Array<{ material_id: string; variant_id: string | null; quantity: number; expected_replacement_at: string | null }>; exchange_return_id: string | null; snapshot: DeliverySnapshot | null; status: "pending_signature" | "completed" | "cancelled"; cancellation_reason: "manual" | "expired" | null; stock_reserved: boolean; completed_delivery_id: string | null; created_at: string; employee: { full_name: string; registration: string | null } | null };
+type PendingSignatureLink = { id: string; pending_delivery_id: string; expires_at: string; used_at: string | null; revoked_at: string | null; created_at: string };
 type PendingLink = { id: string; url: string; expires_at: string; snapshot: DeliverySnapshot };
 const newDeliveryItem = (): DeliveryItem => ({ material_id: "", materialQuery: "", variant_id: "", quantity: "1", expected_replacement_at: "", return_enabled: false, return_delivery_item_id: "", return_quantity: "1", return_equipment_condition: "good", return_destination: "stock", return_incident_type: "normal", return_incident_description: "", return_deduction_requested: false });
 function calculateReplacementDate(deliveredAt: string, intervalDays: number | null) { if (!deliveredAt || !intervalDays) return ""; const date = new Date(`${deliveredAt}T00:00:00`); date.setDate(date.getDate() + intervalDays); return localDateValue(date); }
 function localDateValue(date = new Date()) { return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`; }
+function signatureTimeRemaining(expiresAt: string, now: number) { const remaining = Date.parse(expiresAt) - now; if (!Number.isFinite(remaining) || remaining <= 0) return "prazo encerrado"; const minutes = Math.ceil(remaining / 60000); const days = Math.floor(minutes / 1440); const hours = Math.floor((minutes % 1440) / 60); const rest = minutes % 60; if (days) return `expira em ${days}d ${hours}h`; if (hours) return `expira em ${hours}h ${rest}min`; return `expira em ${rest}min`; }
 function normalize(value: string) { return value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim(); }
 function annexNumber(value: string | null | undefined) { return value?.match(/\d{1,2}/)?.[0].padStart(2, "0") ?? null; }
 function isAnnexEnabled(sourceAnnex: string | null | undefined, enabledAnnexes: Set<string>) { const number = annexNumber(sourceAnnex); return !number || enabledAnnexes.has(number); }
@@ -47,6 +49,9 @@ export default function DeliveriesPage() {
   const submitLockRef = useRef(false);
   const mountedRef = useRef(true);
   const [pendingDeliveries, setPendingDeliveries] = useState<PendingDelivery[]>([]);
+  const [cancelledDeliveries, setCancelledDeliveries] = useState<PendingDelivery[]>([]);
+  const [pendingLinks, setPendingLinks] = useState<Record<string, PendingSignatureLink>>({});
+  const [clockNow, setClockNow] = useState(() => Date.now());
   const [activePendingLink, setActivePendingLink] = useState<PendingLink | null>(null);
   const [pendingBusyId, setPendingBusyId] = useState("");
   const [pendingLinkBusyId, setPendingLinkBusyId] = useState("");
@@ -136,16 +141,27 @@ export default function DeliveriesPage() {
     pendingRefreshInFlightRef.current = true;
     try {
       const supabase = createClient();
-      const [{ data: authData }, { data, error: loadError }] = await Promise.all([
+      const [{ data: authData }, { data: activeData, error: activeError }, { data: cancelledData, error: cancelledError }] = await Promise.all([
         supabase.auth.getUser(),
-        supabase.from("pending_deliveries").select("id,organization_id,employee_id,requested_by,delivered_at,reason,notes,request_items,exchange_return_id,snapshot,status,stock_reserved,completed_delivery_id,created_at,employee:employees(full_name,registration)").in("status", ["pending_signature", "completed"]).order("created_at", { ascending: false }).limit(80),
+        supabase.from("pending_deliveries").select("id,organization_id,employee_id,requested_by,delivered_at,reason,notes,request_items,exchange_return_id,snapshot,status,cancellation_reason,stock_reserved,completed_delivery_id,created_at,employee:employees(full_name,registration)").in("status", ["pending_signature", "completed"]).order("created_at", { ascending: false }).limit(80),
+        supabase.from("pending_deliveries").select("id,organization_id,employee_id,requested_by,delivered_at,reason,notes,request_items,exchange_return_id,snapshot,status,cancellation_reason,stock_reserved,completed_delivery_id,created_at,employee:employees(full_name,registration)").eq("status", "cancelled").order("created_at", { ascending: false }).limit(100),
       ]);
       if (authData.user) setCurrentUserId(authData.user.id);
-      if (loadError) { setPendingError(friendlyError(loadError, "Não foi possível carregar as fichas pendentes.")); return; }
+      if (activeError || cancelledError) { setPendingError(friendlyError(activeError ?? cancelledError, "Não foi possível carregar as fichas de entrega.")); return; }
       setPendingError("");
-      const records = (data ?? []) as unknown as PendingDelivery[];
+      const records = [...(activeData ?? []), ...(cancelledData ?? [])] as unknown as PendingDelivery[];
       const currentPending = records.filter((record) => record.status === "pending_signature");
+      const cancelled = records.filter((record) => record.status === "cancelled");
       setPendingDeliveries(currentPending);
+      setCancelledDeliveries(cancelled);
+      const pendingIds = records.map((record) => record.id);
+      if (pendingIds.length) {
+        const { data: links, error: linksError } = await supabase.from("term_signature_links").select("id,pending_delivery_id,expires_at,used_at,revoked_at,created_at").in("pending_delivery_id", pendingIds).order("created_at", { ascending: false });
+        if (linksError) { setPendingError(friendlyError(linksError, "Não foi possível carregar os prazos dos links.")); return; }
+        const latestLinks: Record<string, PendingSignatureLink> = {};
+        for (const link of (links ?? []) as PendingSignatureLink[]) if (!latestLinks[link.pending_delivery_id]) latestLinks[link.pending_delivery_id] = link;
+        setPendingLinks(latestLinks);
+      } else setPendingLinks({});
       for (const record of records) {
         const previousStatus = pendingStatusRef.current.get(record.id);
         if (previousStatus === "pending_signature" && record.status === "completed") {
@@ -178,6 +194,7 @@ export default function DeliveriesPage() {
   }, [refreshPendingDeliveries]);
   useEffect(() => { const refresh = () => void loadOptions(); const events = ["delivery-created", "stock-reservation-updated", "return-created", "stock-entry-created", "stock-entry-updated", "stock-entry-deleted"]; events.forEach((eventName) => window.addEventListener(eventName, refresh)); void loadOptions(); return () => { mountedRef.current = false; events.forEach((eventName) => window.removeEventListener(eventName, refresh)); }; }, [loadOptions]);
   useEffect(() => { if (!success) return; const timer = window.setTimeout(() => setSuccess(""), 4500); return () => window.clearTimeout(timer); }, [success]);
+  useEffect(() => { const timer = window.setInterval(() => setClockNow(Date.now()), 15000); return () => window.clearInterval(timer); }, []);
   function retryLoadOptions() { if (!canRetryLoad && !error) return; setLoading(true); setError(""); void loadOptions(); }
   useEffect(() => {
     let active = true;
@@ -372,7 +389,8 @@ export default function DeliveriesPage() {
     } finally { setPendingBusyId(""); setPendingLinkBusyId(""); }
   }
   async function copyPendingLink(pendingId: string) {
-    const link = activePendingLink?.id === pendingId ? activePendingLink : await generatePendingLink(pendingId);
+    const cachedLink = activePendingLink?.id === pendingId && Date.parse(activePendingLink.expires_at) > Date.now() ? activePendingLink : null;
+    const link = cachedLink ?? await generatePendingLink(pendingId);
     if (!link) return;
     try { await navigator.clipboard.writeText(link.url); setPendingFeedback(link.snapshot.exchange_return_items?.length ? "Link copiado. Uma única assinatura confirma a entrega dos novos materiais e a devolução registrada." : "Link copiado. Peça ao colaborador para conferir os itens e assinar no ato em que receber os materiais."); }
     catch { setPendingError("Não foi possível copiar automaticamente. Selecione e copie o link exibido abaixo."); }
@@ -424,6 +442,45 @@ export default function DeliveriesPage() {
     if (cancelError) setPendingError(friendlyError(cancelError, "Não foi possível cancelar a ficha pendente."));
     else { const pending = pendingDeliveries.find((record) => record.id === pendingId); const photosWereSelected = pendingPhotosRef.current.has(pendingId); pendingPhotosRef.current.delete(pendingId); setPendingFeedback(pending?.exchange_return_id ? `Entrega cancelada e saldo liberado. A devolução já recebida permanece registrada e pode ser assinada pela ficha de devoluções.${photosWereSelected ? " As fotos selecionadas não foram anexadas; adicione-as depois às fichas correspondentes." : ""}` : "Ficha cancelada. A reserva foi liberada e os materiais voltaram a ficar disponíveis."); setActivePendingLink((current) => current?.id === pendingId ? null : current); window.dispatchEvent(new Event("stock-reservation-updated")); void refreshPendingDeliveries(); }
     setPendingBusyId("");
+  }
+  async function renewExpiredDelivery(pending: PendingDelivery) {
+    if (pendingBusyId) return;
+    setPendingBusyId(pending.id); setPendingError(""); setPendingFeedback("");
+    const { error: renewError } = await createClient().rpc("renew_expired_pending_delivery", { p_pending_delivery_id: pending.id });
+    setPendingBusyId("");
+    if (renewError) { setPendingError(friendlyError(renewError, "Não foi possível reservar os materiais e renovar o link.")); return; }
+    window.dispatchEvent(new Event("stock-reservation-updated"));
+    await refreshPendingDeliveries();
+    const link = await generatePendingLink(pending.id);
+    if (!link) return;
+    try {
+      await navigator.clipboard.writeText(link.url);
+      setPendingFeedback("Novo link copiado. Ele fica disponível por 48 horas; a devolução vinculada permanece registrada sem duplicação.");
+    } catch {
+      setPendingFeedback("Novo link gerado e exibido na página. Copie-o no campo abaixo; ele fica disponível por 48 horas.");
+    }
+  }
+  function retryCancelledDelivery(pending: PendingDelivery) {
+    const employee = employees.find((candidate) => candidate.id === pending.employee_id);
+    if (!employee) { setPendingError("O colaborador não está ativo ou disponível para uma nova entrega."); return; }
+    const missing: string[] = [];
+    const today = localDateValue();
+    const retryItems = pending.request_items.flatMap((request) => {
+      const material = materials.find((candidate) => candidate.id === request.material_id);
+      const variant = request.variant_id ? variants.find((candidate) => candidate.id === request.variant_id) : undefined;
+      if (!material || (request.variant_id && !variant)) { missing.push(allMaterials.find((candidate) => candidate.id === request.material_id)?.name || "Material ou variação inativa"); return []; }
+      return [{ ...newDeliveryItem(), material_id: material.id, materialQuery: material.name, variant_id: variant?.id || "", quantity: String(request.quantity), expected_replacement_at: calculateReplacementDate(today, material.replacement_interval_days) }];
+    });
+    if (!retryItems.length) { setPendingError(`Não há materiais ativos para refazer esta entrega: ${missing.join(", ")}.`); return; }
+    selectEmployee(employee);
+    setDeliveredAt(today);
+    setReason(pending.reason);
+    setNotes(pending.notes || "");
+    setExchangeEnabled(false);
+    setItems(retryItems);
+    setPhotoFiles([]);
+    setError(missing.length ? `Itens indisponíveis e ignorados: ${missing.join(", ")}.` : "");
+    document.querySelector(".delivery-card")?.scrollIntoView({ behavior: "smooth", block: "start" });
   }
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -553,16 +610,31 @@ export default function DeliveriesPage() {
     {error && <FeedbackMessage onRetry={canRetryLoad ? retryLoadOptions : undefined}>{error}</FeedbackMessage>}
     {pendingFeedback && <div className="feedback success-feedback pending-signature-feedback" role="status">{pendingFeedback}</div>}
     {pendingError && <FeedbackMessage>{pendingError}</FeedbackMessage>}
-     {activePendingLink && <section ref={activeSignatureRef} className="panel pending-signature-active" tabIndex={-1} aria-label="Link de assinatura gerado"><div><p className="eyebrow">FICHA PRONTA PARA ASSINATURA</p><h2>Envie o link ao colaborador</h2><p>A ficha foi gerada e os materiais estão reservados até a assinatura. Se ninguém assinar, o link vence e a ficha é cancelada; o saldo é liberado na próxima verificação automática, feita a cada minuto.</p></div><label>Link de assinatura<input value={activePendingLink.url} readOnly onFocus={(event) => event.currentTarget.select()} aria-label="Link de assinatura do colaborador" /></label><small>Uso único · válido até {new Date(activePendingLink.expires_at).toLocaleString("pt-BR")}</small><div className="pending-signature-actions"><button type="button" className="primary-button" onClick={() => void copyPendingLink(activePendingLink.id)}><ClipboardCheck size={15} /> Copiar link para o colaborador</button><button type="button" className="secondary-button" onClick={() => void printDeliverySheet(activePendingLink.snapshot)}>Imprimir ficha para assinatura</button></div></section>}
-    {pendingDeliveries.length > 0 && <section className="panel pending-deliveries-panel"><div className="panel-header"><div><p className="eyebrow">AGUARDANDO CONFIRMAÇÃO</p><h2>Entregas pendentes de recebimento</h2><p>Os itens ficam reservados até a assinatura. Se o link vencer, a ficha é cancelada e o saldo liberado na próxima verificação automática, feita a cada minuto.</p></div><span className="pending-count">{pendingDeliveries.length}</span></div><div className="pending-delivery-list">{pendingDeliveries.map((pending) => {
+     {activePendingLink && <section ref={activeSignatureRef} className="panel pending-signature-active" tabIndex={-1} aria-label="Link de assinatura gerado"><div><p className="eyebrow">FICHA PRONTA PARA ASSINATURA</p><h2>Envie o link ao colaborador</h2><p>Os materiais estão reservados até a assinatura. Se o link vencer, a ficha será cancelada e o saldo liberado; depois você poderá reservar novamente e emitir outro link.</p></div><label>Link de assinatura<input value={activePendingLink.url} readOnly onFocus={(event) => event.currentTarget.select()} aria-label="Link de assinatura do colaborador" /></label><small>Uso único · {signatureTimeRemaining(activePendingLink.expires_at, clockNow)} · vence em {new Date(activePendingLink.expires_at).toLocaleString("pt-BR")}</small><div className="pending-signature-actions"><button type="button" className="primary-button" onClick={() => void copyPendingLink(activePendingLink.id)}><ClipboardCheck size={15} /> Copiar link para o colaborador</button><button type="button" className="secondary-button" onClick={() => void printDeliverySheet(activePendingLink.snapshot)}>Imprimir ficha para assinatura</button></div></section>}
+    {pendingDeliveries.length > 0 && <section className="panel pending-deliveries-panel"><div className="panel-header"><div><p className="eyebrow">AGUARDANDO CONFIRMAÇÃO</p><h2>Entregas pendentes de recebimento</h2><p>Os itens ficam reservados até a assinatura. O prazo do link aparece em cada ficha; ao vencer, o saldo é liberado na próxima verificação automática, feita a cada minuto.</p></div><span className="pending-count">{pendingDeliveries.length}</span></div><div className="pending-delivery-list">{pendingDeliveries.map((pending) => {
       const employee = pending.employee?.full_name || employees.find((candidate) => candidate.id === pending.employee_id)?.full_name || "Colaborador";
       const canManage = pending.requested_by === currentUserId;
+      const link = pendingLinks[pending.id];
       const itemSummary = pending.request_items.map((request) => {
         const material = allMaterials.find((candidate) => candidate.id === request.material_id);
         const variant = variants.find((candidate) => candidate.id === request.variant_id);
         return `${request.quantity}× ${material?.name || "Material"}${variant ? ` · ${variant.size || variant.name}` : ""}`;
       }).join("; ") + (pending.exchange_return_id ? " · inclui devolução vinculada" : "");
-      return <article className="pending-delivery-card" key={pending.id}><div className="pending-delivery-copy"><strong>{employee}</strong><small>{new Date(`${pending.delivered_at}T12:00:00`).toLocaleDateString("pt-BR")} · {reasons.find(([value]) => value === pending.reason)?.[1] || pending.reason}</small><p>{itemSummary}</p><span className="delivery-term-status pending">Aguardando assinatura · {pending.stock_reserved ? "saldo reservado" : "ficha anterior sem reserva"}</span></div><div className="pending-delivery-actions"><button type="button" className="action-button" onClick={() => void copyPendingLink(pending.id)} disabled={Boolean(pendingBusyId)} aria-busy={pendingLinkBusyId === pending.id}>{pendingLinkBusyId === pending.id ? <><LoaderCircle className="spin" size={14} aria-hidden="true" /> Gerando link...</> : "Copiar link"}</button><button type="button" className="action-button" onClick={() => void printPendingSheet(pending)} disabled={Boolean(pendingBusyId)}>Imprimir ficha para assinatura</button>{canManage && <label className="action-button upload-term-button">{pendingBusyId === pending.id ? "Enviando..." : "Anexar ficha assinada"}<input type="file" accept="application/pdf,image/jpeg,image/png,image/webp" onChange={(event) => void uploadPhysicalSignature(pending, event)} disabled={Boolean(pendingBusyId)} /></label>}{canManage && <button type="button" className="action-button" onClick={() => void cancelPending(pending.id)} disabled={Boolean(pendingBusyId)}>Cancelar ficha</button>}</div></article>;
+      const linkStatus = !link ? "Link ainda não gerado; o prazo começa quando ele for criado." : link.used_at ? "Link já utilizado." : link.revoked_at ? "Link substituído por outro." : `Link de uso único · ${signatureTimeRemaining(link.expires_at, clockNow)} (até ${new Date(link.expires_at).toLocaleString("pt-BR")})`;
+      return <article className="pending-delivery-card" key={pending.id}><div className="pending-delivery-copy"><strong>{employee}</strong><small>{new Date(`${pending.delivered_at}T12:00:00`).toLocaleDateString("pt-BR")} · {reasons.find(([value]) => value === pending.reason)?.[1] || pending.reason}</small><p>{itemSummary}</p><span className="delivery-term-status pending">Aguardando assinatura · {pending.stock_reserved ? "saldo reservado" : "ficha sem reserva"}</span><small>{linkStatus}</small></div><div className="pending-delivery-actions"><button type="button" className="action-button" onClick={() => void copyPendingLink(pending.id)} disabled={Boolean(pendingBusyId)} aria-busy={pendingLinkBusyId === pending.id}>{pendingLinkBusyId === pending.id ? <><LoaderCircle className="spin" size={14} aria-hidden="true" /> Gerando link...</> : link && Date.parse(link.expires_at) > clockNow && !link.used_at && !link.revoked_at ? "Gerar outro link" : "Gerar link"}</button><button type="button" className="action-button" onClick={() => void printPendingSheet(pending)} disabled={Boolean(pendingBusyId)}>Imprimir ficha para assinatura</button>{canManage && <label className="action-button upload-term-button">{pendingBusyId === pending.id ? "Enviando..." : "Anexar ficha assinada"}<input type="file" accept="application/pdf,image/jpeg,image/png,image/webp" onChange={(event) => void uploadPhysicalSignature(pending, event)} disabled={Boolean(pendingBusyId)} /></label>}{canManage && <button type="button" className="action-button" onClick={() => void cancelPending(pending.id)} disabled={Boolean(pendingBusyId)}>Cancelar ficha</button>}</div></article>;
+    })}</div></section>}
+    {cancelledDeliveries.length > 0 && <section className="panel pending-deliveries-panel"><div className="panel-header"><div><p className="eyebrow">HISTÓRICO</p><h2>Fichas canceladas ou expiradas recentes</h2><p>Mostrando até 100 fichas. As devoluções já registradas permanecem no histórico e não são repetidas ao refazer a entrega.</p></div><span className="pending-count">{cancelledDeliveries.length}</span></div><div className="pending-delivery-list">{cancelledDeliveries.map((pending) => {
+      const employee = pending.employee?.full_name || employees.find((candidate) => candidate.id === pending.employee_id)?.full_name || "Colaborador";
+      const canManage = pending.requested_by === currentUserId;
+      const link = pendingLinks[pending.id];
+      const itemSummary = pending.request_items.map((request) => {
+        const material = allMaterials.find((candidate) => candidate.id === request.material_id);
+        const variant = variants.find((candidate) => candidate.id === request.variant_id);
+        return `${request.quantity}× ${material?.name || "Material"}${variant ? ` · ${variant.size || variant.name}` : ""}`;
+      }).join("; ") + (pending.exchange_return_id ? " · devolução já registrada" : "");
+      const expired = pending.cancellation_reason === "expired";
+      const reasonLabel = expired ? "Link expirado · reserva liberada" : pending.cancellation_reason === "manual" ? "Cancelada manualmente" : "Cancelada · motivo anterior não registrado";
+      return <article className="pending-delivery-card" key={pending.id}><div className="pending-delivery-copy"><strong>{employee}</strong><small>{new Date(`${pending.delivered_at}T12:00:00`).toLocaleDateString("pt-BR")} · {reasons.find(([value]) => value === pending.reason)?.[1] || pending.reason} · {reasonLabel}</small><p>{itemSummary}</p>{link && <small>{link.used_at ? "Link utilizado" : link.revoked_at ? "Link substituído" : `Link expirou em ${new Date(link.expires_at).toLocaleString("pt-BR")}`}</small>}</div><div className="pending-delivery-actions">{canManage && (expired ? <button type="button" className="action-button" onClick={() => void renewExpiredDelivery(pending)} disabled={Boolean(pendingBusyId)}>{pendingBusyId === pending.id ? "Reservando materiais..." : "Gerar novo link (48 horas)"}</button> : <button type="button" className="action-button" onClick={() => retryCancelledDelivery(pending)}>Refazer entrega</button>)}</div></article>;
     })}</div></section>}
     {printSnapshot && <DeliveryTermPrintSheet snapshot={printSnapshot} />}
     <section className="panel entry-card delivery-card">
