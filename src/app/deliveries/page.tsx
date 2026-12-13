@@ -625,16 +625,16 @@ export default function DeliveriesPage() {
     })}</div></section>}
     {cancelledDeliveries.length > 0 && <section className="panel pending-deliveries-panel"><div className="panel-header"><div><p className="eyebrow">HISTÓRICO</p><h2>Fichas canceladas ou expiradas recentes</h2><p>Mostrando até 100 fichas. As devoluções já registradas permanecem no histórico e não são repetidas ao refazer a entrega.</p></div><span className="pending-count">{cancelledDeliveries.length}</span></div><div className="pending-delivery-list">{cancelledDeliveries.map((pending) => {
       const employee = pending.employee?.full_name || employees.find((candidate) => candidate.id === pending.employee_id)?.full_name || "Colaborador";
-      const canManage = pending.requested_by === currentUserId;
       const link = pendingLinks[pending.id];
+      const expiredLink = Boolean(link && !link.used_at && !link.revoked_at && Date.parse(link.expires_at) <= clockNow);
+      const expired = pending.cancellation_reason === "expired" || (pending.cancellation_reason === null && expiredLink);
       const itemSummary = pending.request_items.map((request) => {
         const material = allMaterials.find((candidate) => candidate.id === request.material_id);
         const variant = variants.find((candidate) => candidate.id === request.variant_id);
         return `${request.quantity}× ${material?.name || "Material"}${variant ? ` · ${variant.size || variant.name}` : ""}`;
       }).join("; ") + (pending.exchange_return_id ? " · devolução já registrada" : "");
-      const expired = pending.cancellation_reason === "expired";
       const reasonLabel = expired ? "Link expirado · reserva liberada" : pending.cancellation_reason === "manual" ? "Cancelada manualmente" : "Cancelada · motivo anterior não registrado";
-      return <article className="pending-delivery-card" key={pending.id}><div className="pending-delivery-copy"><strong>{employee}</strong><small>{new Date(`${pending.delivered_at}T12:00:00`).toLocaleDateString("pt-BR")} · {reasons.find(([value]) => value === pending.reason)?.[1] || pending.reason} · {reasonLabel}</small><p>{itemSummary}</p>{link && <small>{link.used_at ? "Link utilizado" : link.revoked_at ? "Link substituído" : `Link expirou em ${new Date(link.expires_at).toLocaleString("pt-BR")}`}</small>}</div><div className="pending-delivery-actions">{canManage && (expired ? <button type="button" className="action-button" onClick={() => void renewExpiredDelivery(pending)} disabled={Boolean(pendingBusyId)}>{pendingBusyId === pending.id ? "Reservando materiais..." : "Gerar novo link (48 horas)"}</button> : <button type="button" className="action-button" onClick={() => retryCancelledDelivery(pending)}>Refazer entrega</button>)}</div></article>;
+      return <article className="pending-delivery-card" key={pending.id}><div className="pending-delivery-copy"><strong>{employee}</strong><small>{new Date(`${pending.delivered_at}T12:00:00`).toLocaleDateString("pt-BR")} · {reasons.find(([value]) => value === pending.reason)?.[1] || pending.reason} · {reasonLabel}</small><p>{itemSummary}</p>{link && <small>{link.used_at ? "Link utilizado" : link.revoked_at ? "Link substituído" : expiredLink ? `Link expirou em ${new Date(link.expires_at).toLocaleString("pt-BR")}` : `Link válido até ${new Date(link.expires_at).toLocaleString("pt-BR")}`}</small>}</div><div className="pending-delivery-actions">{expired ? <button type="button" className="action-button" onClick={() => void renewExpiredDelivery(pending)} disabled={Boolean(pendingBusyId)}>{pendingBusyId === pending.id ? "Reservando materiais..." : "Gerar novo link (48 horas)"}</button> : <button type="button" className="action-button" onClick={() => retryCancelledDelivery(pending)}>Refazer entrega</button>}</div></article>;
     })}</div></section>}
     {printSnapshot && <DeliveryTermPrintSheet snapshot={printSnapshot} />}
     <section className="panel entry-card delivery-card">
