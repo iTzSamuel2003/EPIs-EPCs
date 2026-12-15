@@ -36,6 +36,7 @@ type Delivery = {
   base_id: string;
   delivered_at: string;
   reason: string;
+  record_source: "stock_delivery" | "existing_employee_balance";
   notes: string | null;
   term_file_path: string | null;
   term_uploaded_at: string | null;
@@ -152,7 +153,7 @@ export function RecentDeliveries({ onPrintTerm }: { onPrintTerm: (snapshot: Deli
         if (authError || !auth.user) throw authError ?? new Error("Sua sessão expirou. Entre novamente.");
 
         const [{ data, error: loadError }, { data: profile, error: profileError }, { data: bases, error: basesError }] = await Promise.all([
-          supabase.from("deliveries").select("id,base_id,delivered_at,reason,notes,term_file_path,term_uploaded_at,term_signature_method,term_signed_at,employee:employees(full_name,registration,department,job_title,function_name,admission_date,termination_date,status),delivery_items(quantity,test_performed_at,test_expires_at,expected_replacement_at,material:materials(name,unit,internal_code),variant:material_variants(name,size),lot:material_lots(ca_number,ca_expires_at,test_number,test_report_number,test_performed_at,test_expires_at),material_units(unit_identifier,valid_until,test_performed_at,test_number,test_report_number,ca_number,ca_expires_at))").order("delivered_at", { ascending: false }).order("created_at", { ascending: false }).limit(10),
+          supabase.from("deliveries").select("id,base_id,delivered_at,reason,record_source,notes,term_file_path,term_uploaded_at,term_signature_method,term_signed_at,employee:employees(full_name,registration,department,job_title,function_name,admission_date,termination_date,status),delivery_items(quantity,test_performed_at,test_expires_at,expected_replacement_at,material:materials(name,unit,internal_code),variant:material_variants(name,size),lot:material_lots(ca_number,ca_expires_at,test_number,test_report_number,test_performed_at,test_expires_at),material_units(unit_identifier,valid_until,test_performed_at,test_number,test_report_number,ca_number,ca_expires_at))").order("delivered_at", { ascending: false }).order("created_at", { ascending: false }).limit(10),
           getCurrentOrganizationProfile(supabase, auth.user.id, auth.user.user_metadata?.full_name),
           supabase.from("organization_bases").select("id,name"),
         ]);
@@ -231,7 +232,7 @@ export function RecentDeliveries({ onPrintTerm }: { onPrintTerm: (snapshot: Deli
                 <div className="recent-delivery-icon"><UserRound size={17} aria-hidden="true" /></div>
                 <div className="recent-delivery-main">
                   <strong>{employeeName}</strong>
-                  <small>{delivery.employee?.registration ? `Matrícula ${delivery.employee.registration} · ` : ""}{date(delivery.delivered_at)} · {reasons[delivery.reason] || delivery.reason} · {baseNames[delivery.base_id] || "Base não identificada"}</small>
+                  <small>{delivery.employee?.registration ? `Matrícula ${delivery.employee.registration} · ` : ""}{date(delivery.delivered_at)} · {reasons[delivery.reason] || delivery.reason} · {baseNames[delivery.base_id] || "Base não identificada"}{delivery.record_source === "existing_employee_balance" ? " · Saldo inicial regularizado" : ""}</small>
                   <div className="recent-delivery-materials" aria-label="Materiais entregues">
                     {delivery.delivery_items.map((item, index) => (
                       <span key={`${delivery.id}-${index}`}>

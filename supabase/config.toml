@@ -442,6 +442,12 @@ verify_jwt = true
 import_map = "./functions/create-term-signature-link/deno.json"
 entrypoint = "./functions/create-term-signature-link/index.ts"
 
+[functions.list-pending-delivery-link-statuses]
+enabled = true
+verify_jwt = true
+import_map = "./functions/list-pending-delivery-link-statuses/deno.json"
+entrypoint = "./functions/list-pending-delivery-link-statuses/index.ts"
+
 [functions.employee-term-signature]
 enabled = true
 verify_jwt = false

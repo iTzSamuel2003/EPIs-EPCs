@@ -4,6 +4,19 @@ const nextConfig: NextConfig = {
   turbopack: {
     root: __dirname,
   },
+  async redirects() {
+    const legacyVercelHosts = [
+      "epis-epcs.vercel.app",
+      "epis-epcs-itzsamuel2003s-projects.vercel.app",
+    ];
+
+    return legacyVercelHosts.map((host) => ({
+      source: "/:path*",
+      has: [{ type: "host" as const, value: host }],
+      destination: "https://episplus.com.br/:path*",
+      permanent: true,
+    }));
+  },
   async headers() {
     return [{
       source: "/portal",

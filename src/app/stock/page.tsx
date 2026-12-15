@@ -11,10 +11,10 @@ import { useBaseContext } from "@/lib/use-base-context";
 import styles from "./stock.module.css";
 
 type StockMaterial = { id: string; internal_code: string; name: string; type: "EPI" | "EPC" | "FERRAMENTAL"; unit: string; minimum_stock: number; location: string | null; status: "active" | "inactive"; ca_required: boolean; test_required: boolean; report_required: boolean };
-type StockBalance = { totalQuantity: number; availableQuantity: number; totalCost: number; availableCost: number };
+type StockBalance = { totalQuantity: number; availableQuantity: number; costQuantity: number; totalCost: number; availableCost: number };
 type VariantBalance = { id: string; label: string; totalQuantity: number; availableQuantity: number };
 type StockVariant = { id: string; material_id: string; name: string; size: string | null; active: boolean };
-type StockLot = { id: string; base_id: string; material_id: string; variant_id: string | null; lot_number: string; received_quantity: number; available_quantity: number; entry_date: string; unit_cost: number | null; ca_number: string | null; ca_expires_at: string | null; test_number: string | null; test_performed_at: string | null; test_expires_at: string | null; test_report_number: string | null };
+type StockLot = { id: string; base_id: string; material_id: string; variant_id: string | null; lot_number: string; source_type: "stock_entry" | "existing_employee_balance"; received_quantity: number; available_quantity: number; entry_date: string; unit_cost: number | null; ca_number: string | null; ca_expires_at: string | null; test_number: string | null; test_performed_at: string | null; test_expires_at: string | null; test_report_number: string | null };
 type CaCertificate = { ca_number: string; valid_until: string | null; status: string | null };
 
 function currency(value: number) { return value.toLocaleString("pt-BR", { style: "currency", currency: "BRL" }); }
@@ -43,7 +43,7 @@ function StockCompactCard({ item, balance, variations, lots, caCertificates }: {
 }) {
   const current = balance.availableQuantity;
   const inUse = balance.totalQuantity - current;
-  const unitCost = balance.totalQuantity > 0 ? balance.totalCost / balance.totalQuantity : 0;
+  const unitCost = balance.costQuantity > 0 ? balance.totalCost / balance.costQuantity : 0;
   const situation = stockSituation(current, Number(item.minimum_stock));
   const [label, tone] = situation === "empty" ? ["Sem estoque", "danger"] : situation === "low" ? ["Estoque baixo", "warning"] : ["Normal", "success"];
 
@@ -71,13 +71,13 @@ function StockCompactCard({ item, balance, variations, lots, caCertificates }: {
         <div><span>Valor total</span><strong>{currency(balance.totalCost)}</strong></div>
         <div><span>Localização</span><strong>{item.location || "Não informado"}</strong></div>
       </div>
-      {variations.length > 0 && <div className={styles.stockCardDetailGroup}><strong>Variações</strong>{variations.map((variation) => <div key={variation.id}><span>{variation.label}</span><span>{variation.availableQuantity} disponível(is) · {variation.totalQuantity} recebido(s)</span></div>)}</div>}
+      {variations.length > 0 && <div className={styles.stockCardDetailGroup}><strong>Variações</strong>{variations.map((variation) => <div key={variation.id}><span>{variation.label}</span><span>{variation.availableQuantity} disponível(is) · {variation.totalQuantity} no total</span></div>)}</div>}
       {lots.length > 0 && <div className={styles.stockCardDetailGroup}><strong>Lotes, CA e ensaios</strong>{lots.map((lot) => {
         const ca = caSituation(lot, caCertificates[lot.ca_number ?? ""]);
         const variation = variations.find((entry) => entry.id === lot.variant_id);
         return <div key={lot.id}>
-          <strong>{lot.lot_number}{variation ? ` · ${variation.label}` : ""}</strong>
-          <span>{lot.available_quantity} disponível(is) · entrada em {new Date(`${lot.entry_date}T00:00:00`).toLocaleDateString("pt-BR")}</span>
+          <strong>{lot.source_type === "existing_employee_balance" ? "Saldo inicial · já em posse do colaborador" : lot.lot_number}{variation ? ` · ${variation.label}` : ""}</strong>
+          <span>{lot.available_quantity} disponível(is) · {lot.source_type === "existing_employee_balance" ? "regularizado em " : "entrada em "}{new Date(`${lot.entry_date}T00:00:00`).toLocaleDateString("pt-BR")}</span>
           {lot.ca_number && <span>CA {lot.ca_number} · {ca.label}</span>}
           {item.ca_required && !lot.ca_number && <span>CA pendente</span>}
           {item.test_required && <span>{lot.test_performed_at ? `${lot.test_number ? `Ensaio ${lot.test_number} · ` : "Ensaio "}${new Date(`${lot.test_performed_at}T00:00:00`).toLocaleDateString("pt-BR")} · validade ${lot.test_expires_at ? new Date(`${lot.test_expires_at}T00:00:00`).toLocaleDateString("pt-BR") : "não informada"}${lot.test_report_number ? ` · Laudo ${lot.test_report_number}` : item.report_required ? " · laudo pendente" : ""}` : "Ensaio pendente"}</span>}
@@ -118,7 +118,7 @@ export default function StockPage() {
     setCaCertificates({});
     try {
       const supabase = createClient();
-      const lotQuery = supabase.from("material_lots").select("id,base_id,material_id,variant_id,lot_number,received_quantity,available_quantity,entry_date,ca_number,ca_expires_at,test_number,test_performed_at,test_expires_at,test_report_number,unit_cost").eq("base_id", selectedBaseId);
+      const lotQuery = supabase.from("material_lots").select("id,base_id,material_id,variant_id,lot_number,source_type,received_quantity,available_quantity,entry_date,ca_number,ca_expires_at,test_number,test_performed_at,test_expires_at,test_report_number,unit_cost").eq("base_id", selectedBaseId);
       const [{ data, error: materialError }, { data: lots, error: lotError }, { data: variants, error: variantError }, { data: inTransit, error: transferError }] = await Promise.all([
         supabase.from("materials").select("id,internal_code,name,type,unit,minimum_stock,location,status,ca_required,test_required,report_required").is("merged_into_material_id", null).order("name"),
         lotQuery,
@@ -145,11 +145,14 @@ export default function StockPage() {
         const totalQuantity = Math.max(Number(lot.available_quantity), Number(lot.received_quantity) - (inTransitByLot[lot.id] ?? 0));
         const availableQuantity = Number(lot.available_quantity);
         const unitCost = Number(lot.unit_cost ?? 0);
+        const costQuantity = lot.source_type === "existing_employee_balance" ? 0 : totalQuantity;
+        const valuedAvailableQuantity = lot.source_type === "existing_employee_balance" ? 0 : availableQuantity;
         result[lot.material_id] = {
           totalQuantity: (result[lot.material_id]?.totalQuantity ?? 0) + totalQuantity,
           availableQuantity: (result[lot.material_id]?.availableQuantity ?? 0) + availableQuantity,
-          totalCost: (result[lot.material_id]?.totalCost ?? 0) + totalQuantity * unitCost,
-          availableCost: (result[lot.material_id]?.availableCost ?? 0) + availableQuantity * unitCost,
+          costQuantity: (result[lot.material_id]?.costQuantity ?? 0) + costQuantity,
+          totalCost: (result[lot.material_id]?.totalCost ?? 0) + costQuantity * unitCost,
+          availableCost: (result[lot.material_id]?.availableCost ?? 0) + valuedAvailableQuantity * unitCost,
         };
         return result;
       }, {}));
@@ -224,35 +227,35 @@ export default function StockPage() {
   }
 
   return <main className="module-shell">
-    <header className="module-header"><div><p className="eyebrow">CONTROLE OPERACIONAL</p><h1>Estoque</h1><p className="module-subtitle">O saldo disponível já desconta materiais reservados em fichas aguardando assinatura.</p></div><div className="stock-header-actions"><button className="secondary-button" type="button" onClick={() => setShowInventorySheet(true)} disabled={loading || !selectedBaseId || Boolean(error || basesError)}><ClipboardList size={16} /> Lista para contagem</button><Link className="primary-button" href="/entries">Registrar entrada</Link></div></header>
+    <header className="module-header"><div><p className="eyebrow">CONTROLE OPERACIONAL</p><h1>Estoque</h1><p className="module-subtitle">O saldo disponível já desconta materiais reservados em fichas aguardando assinatura. Saldos iniciais já em posse contam na quantidade, sem custo de aquisição presumido.</p></div><div className="stock-header-actions"><button className="secondary-button" type="button" onClick={() => setShowInventorySheet(true)} disabled={loading || !selectedBaseId || Boolean(error || basesError)}><ClipboardList size={16} /> Lista para contagem</button><Link className="primary-button" href="/entries">Registrar entrada</Link></div></header>
     {(error || basesError) && <FeedbackMessage onRetry={retryLoad}>{error || basesError}</FeedbackMessage>}
     <section className="module-toolbar"><div className="module-search"><Search size={17} /><input aria-label="Buscar material ou código" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Buscar material ou código" /></div><BaseSelect bases={accessibleBases} value={selectedBaseId} onChange={chooseBase} /><select aria-label="Filtrar estoque por situação" value={filter} onChange={(event) => setFilter(event.target.value)}><option value="all">Todas as situações</option><option value="normal">Normal</option><option value="low">Estoque baixo</option><option value="empty">Sem estoque</option></select></section>
     {!loading && <section className="module-summary"><div><strong>{materials.length}</strong><span>materiais</span></div><div><strong>{normalCount}</strong><span>estoque normal</span></div><div><strong>{lowCount}</strong><span>estoque baixo</span></div><div><strong>{emptyCount}</strong><span>sem estoque</span></div></section>}
     <section className={`panel module-table-card ${styles.stockPanel}`}><div className="panel-header"><div><h2>Posição atual do estoque</h2><p>{rows.length} material(is) listados · disponibilidade atualizada pelas entregas</p></div><button className="select-button" aria-label={sortLabel} onClick={toggleSort}>{sortLabel} {ascending ? <ArrowUpAZ size={15} /> : <ArrowDownAZ size={15} />}</button></div>
-      {loading ? <div className="module-loading"><LoaderCircle className="spin" size={22} /> Carregando estoque...</div> : <><div className={`table-wrap ${styles.desktopView}`}><table className="stock-table" aria-label="Posição atual do estoque"><thead><tr><th scope="col">MATERIAL / CÓDIGO</th><th scope="col">TIPO</th><th scope="col">SITUAÇÃO</th><th scope="col">TOTAL RECEBIDO</th><th scope="col">DISPONÍVEL</th><th scope="col">ENTREGUE / RESERVADO</th><th scope="col">CUSTO UNITÁRIO</th><th scope="col">VALOR DISPONÍVEL</th><th scope="col">VALOR TOTAL</th><th scope="col">ESTOQUE MÍNIMO</th><th scope="col">LOCALIZAÇÃO</th></tr></thead><tbody>
+      {loading ? <div className="module-loading"><LoaderCircle className="spin" size={22} /> Carregando estoque...</div> : <><div className={`table-wrap ${styles.desktopView}`}><table className="stock-table" aria-label="Posição atual do estoque"><thead><tr><th scope="col">MATERIAL / CÓDIGO</th><th scope="col">TIPO</th><th scope="col">SITUAÇÃO</th><th scope="col">SALDO TOTAL</th><th scope="col">DISPONÍVEL</th><th scope="col">ENTREGUE / RESERVADO</th><th scope="col">CUSTO UNITÁRIO</th><th scope="col">VALOR DISPONÍVEL</th><th scope="col">VALOR TOTAL</th><th scope="col">ESTOQUE MÍNIMO</th><th scope="col">LOCALIZAÇÃO</th></tr></thead><tbody>
         {paginatedRows.map((item) => {
-          const balance = balances[item.id] ?? { totalQuantity: 0, availableQuantity: 0, totalCost: 0, availableCost: 0 };
+          const balance = balances[item.id] ?? { totalQuantity: 0, availableQuantity: 0, costQuantity: 0, totalCost: 0, availableCost: 0 };
           const current = balance.availableQuantity;
           const inUse = balance.totalQuantity - balance.availableQuantity;
-          const unitCost = balance.totalQuantity > 0 ? balance.totalCost / balance.totalQuantity : 0;
+          const unitCost = balance.costQuantity > 0 ? balance.totalCost / balance.costQuantity : 0;
           const situation = stockSituation(current, Number(item.minimum_stock));
           const [label, tone] = situation === "empty" ? ["Sem estoque", "danger"] : situation === "low" ? ["Estoque baixo", "warning"] : ["Normal", "success"];
           const variations = variantBalances[item.id] ?? [];
           const lots = (lotsByMaterial[item.id] ?? []).slice().sort((a, b) => b.entry_date.localeCompare(a.entry_date));
           return <tr key={item.id}>
             <td><div className="material-cell"><div className={`material-type-icon ${item.type === "EPI" ? "epi" : item.type === "EPC" ? "epc" : "ferramental"}`}><Boxes size={17} /></div><div><strong title={item.name}>{item.name}</strong><small>{item.internal_code || "Código não informado"} · {item.unit}</small>
-              {variations.length > 0 && <details className="stock-variations"><summary>Ver variações ({variations.length})</summary><div>{variations.map((variation) => <span key={variation.id}><strong title={variation.label}>{variation.label}</strong><small>{variation.availableQuantity} disponível(is) · {variation.totalQuantity} recebido(s)</small></span>)}</div></details>}
+              {variations.length > 0 && <details className="stock-variations"><summary>Ver variações ({variations.length})</summary><div>{variations.map((variation) => <span key={variation.id}><strong title={variation.label}>{variation.label}</strong><small>{variation.availableQuantity} disponível(is) · {variation.totalQuantity} no total</small></span>)}</div></details>}
               {lots.length > 0 && <details className="stock-variations stock-lot-details"><summary>Ver lotes, CA e ensaios ({lots.length})</summary><div>{lots.map((lot) => {
                 const ca = caSituation(lot, caCertificates[lot.ca_number ?? ""]);
                 const variation = variations.find((entry) => entry.id === lot.variant_id);
-                return <span key={lot.id}><strong title={lot.lot_number}>{lot.lot_number}{variation ? ` · ${variation.label}` : ""}</strong><small>{lot.available_quantity} disponível(is) · entrada em {new Date(`${lot.entry_date}T00:00:00`).toLocaleDateString("pt-BR")}</small>{lot.ca_number && <small>CA {lot.ca_number} · <span className={`status-pill ${ca.tone}`}>{ca.label}</span></small>}{item.ca_required && !lot.ca_number && <small><span className="status-pill warning">CA pendente</span></small>}{item.test_required && <small>{lot.test_performed_at ? <>{lot.test_number ? `Ensaio ${lot.test_number} · ` : "Ensaio "}{new Date(`${lot.test_performed_at}T00:00:00`).toLocaleDateString("pt-BR")} · validade {lot.test_expires_at ? new Date(`${lot.test_expires_at}T00:00:00`).toLocaleDateString("pt-BR") : "não informada"}{lot.test_report_number ? ` · Laudo ${lot.test_report_number}` : item.report_required ? " · laudo pendente" : ""}</> : <span className="status-pill warning">Ensaio pendente</span>}</small>}</span>;
+                return <span key={lot.id}><strong title={lot.lot_number}>{lot.source_type === "existing_employee_balance" ? "Saldo inicial · já em posse do colaborador" : lot.lot_number}{variation ? ` · ${variation.label}` : ""}</strong><small>{lot.available_quantity} disponível(is) · {lot.source_type === "existing_employee_balance" ? "regularizado em " : "entrada em "}{new Date(`${lot.entry_date}T00:00:00`).toLocaleDateString("pt-BR")}</small>{lot.ca_number && <small>CA {lot.ca_number} · <span className={`status-pill ${ca.tone}`}>{ca.label}</span></small>}{item.ca_required && !lot.ca_number && <small><span className="status-pill warning">CA pendente</span></small>}{item.test_required && <small>{lot.test_performed_at ? <>{lot.test_number ? `Ensaio ${lot.test_number} · ` : "Ensaio "}{new Date(`${lot.test_performed_at}T00:00:00`).toLocaleDateString("pt-BR")} · validade {lot.test_expires_at ? new Date(`${lot.test_expires_at}T00:00:00`).toLocaleDateString("pt-BR") : "não informada"}{lot.test_report_number ? ` · Laudo ${lot.test_report_number}` : item.report_required ? " · laudo pendente" : ""}</> : <span className="status-pill warning">Ensaio pendente</span>}</small>}</span>;
               })}</div></details>}
             </div></div></td>
             <td><span className={`type-badge ${item.type.toLowerCase()}`}>{item.type}</span></td><td><span className={`status-pill ${tone}`}>{label}</span></td><td><strong>{balance.totalQuantity}</strong> {item.unit}</td><td><strong className="stock-number">{current}</strong> {item.unit}</td><td>{inUse} {item.unit}</td><td>{currency(unitCost)}</td><td><strong>{currency(balance.availableCost)}</strong></td><td><strong>{currency(balance.totalCost)}</strong></td><td>{item.minimum_stock} {item.unit}</td><td><span title={item.location || "Localização não informada"} style={{ whiteSpace: "normal", overflowWrap: "anywhere" }}>{item.location || <span className="muted-cell">Não informado</span>}</span></td>
           </tr>;
         })}
       </tbody></table></div>
-      <div className={styles.compactView}>{paginatedRows.map((item) => <StockCompactCard key={item.id} item={item} balance={balances[item.id] ?? { totalQuantity: 0, availableQuantity: 0, totalCost: 0, availableCost: 0 }} variations={variantBalances[item.id] ?? []} lots={(lotsByMaterial[item.id] ?? []).slice().sort((a, b) => b.entry_date.localeCompare(a.entry_date))} caCertificates={caCertificates} />)}</div>
+      <div className={styles.compactView}>{paginatedRows.map((item) => <StockCompactCard key={item.id} item={item} balance={balances[item.id] ?? { totalQuantity: 0, availableQuantity: 0, costQuantity: 0, totalCost: 0, availableCost: 0 }} variations={variantBalances[item.id] ?? []} lots={(lotsByMaterial[item.id] ?? []).slice().sort((a, b) => b.entry_date.localeCompare(a.entry_date))} caCertificates={caCertificates} />)}</div>
       {rows.length > pageSize && <nav className="pagination-controls" aria-label="Paginação"><button className="secondary-button" onClick={() => setPage((current) => Math.max(1, current - 1))} disabled={page === 1}>Anterior</button><span aria-live="polite">Mostrando {(page - 1) * pageSize + 1}–{Math.min(page * pageSize, rows.length)} de {rows.length} · Página {page} de {pageCount}</span><button className="secondary-button" onClick={() => setPage((current) => Math.min(pageCount, current + 1))} disabled={page === pageCount}>Próxima</button></nav>}
       {!rows.length && <div className="empty-state"><Boxes size={27} /><strong>Nenhum material encontrado</strong><span>Cadastre materiais ou ajuste os filtros.</span></div>}</>}
     </section>
