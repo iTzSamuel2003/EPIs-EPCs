@@ -24,7 +24,6 @@ function isAnnexEnabled(sourceAnnex: string | null | undefined, enabledAnnexes: 
 export default function FunctionTemplatesPage() {
   const [templates, setTemplates] = useState<Template[]>([]);
   const [materials, setMaterials] = useState<MaterialOption[]>([]);
-  const [allMaterials, setAllMaterials] = useState<MaterialOption[]>([]);
   const [scenarios, setScenarios] = useState<ContractScenario[]>([]);
   const [selectedId, setSelectedId] = useState("");
   const [loading, setLoading] = useState(true);
@@ -34,6 +33,7 @@ export default function FunctionTemplatesPage() {
   const [name, setName] = useState("");
   const [scenarioId, setScenarioId] = useState("");
   const [items, setItems] = useState<DraftItem[]>([emptyItem()]);
+  const [materialSuggestionsOpen, setMaterialSuggestionsOpen] = useState<number | null>(null);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
   const [retryKey, setRetryKey] = useState(0);
@@ -47,7 +47,6 @@ export default function FunctionTemplatesPage() {
     setError("");
     setTemplates([]);
     setMaterials([]);
-    setAllMaterials([]);
     setScenarios([]);
     try {
       const supabase = createClient();
@@ -74,7 +73,6 @@ export default function FunctionTemplatesPage() {
           const annexes = getContractAnnexNumbers(material, associationsByMaterial.get(material.id) ?? []);
           return !annexes.length || annexes.some((annex) => enabledAnnexes.has(annex));
         }));
-        setAllMaterials((materialData ?? []) as MaterialOption[]);
         setScenarios(((scenarioData ?? []) as ContractScenario[]).filter((scenario) => isAnnexEnabled(scenario.source_annex, enabledAnnexes)));
         setSelectedId(preferredId && rows.some((template) => template.id === preferredId) ? preferredId : rows[0]?.id ?? "");
       }
@@ -89,15 +87,20 @@ export default function FunctionTemplatesPage() {
 
   function retryLoad() { setRetryKey((current) => current + 1); }
 
+  function filteredMaterials(value: string) {
+    const normalized = value.trim().toLocaleLowerCase("pt-BR");
+    return materials.filter((material) => `${material.name} ${material.contract_item_code ?? ""}`.toLocaleLowerCase("pt-BR").includes(normalized));
+  }
+
   function openNew() {
-    setEditingId(null); setName(""); setScenarioId(""); setItems([emptyItem()]); setError(""); setSuccess(""); setShowForm(true);
+    setEditingId(null); setName(""); setScenarioId(""); setItems([emptyItem()]); setMaterialSuggestionsOpen(null); setError(""); setSuccess(""); setShowForm(true);
   }
 
   function openEdit() {
     if (!selected) return;
     setEditingId(selected.id); setName(selected.name); setScenarioId(selected.contract_scenario_id ?? "");
     setItems(selected.function_template_items.map((item) => ({ material_id: item.material_id ?? "", material_name: item.material_name, quantity: String(item.quantity), item_type: item.item_type })));
-    setError(""); setSuccess(""); setShowForm(true);
+    setMaterialSuggestionsOpen(null); setError(""); setSuccess(""); setShowForm(true);
   }
 
   function updateItem(index: number, field: keyof DraftItem, value: string) {
@@ -119,15 +122,12 @@ export default function FunctionTemplatesPage() {
     event.preventDefault();
     if (saving || saveLockRef.current) return;
     setError(""); setSuccess("");
-    let atomicItems = items.map((item) => ({ material_id: item.material_id || null, material_name: item.material_name.trim().toLocaleUpperCase("pt-BR"), quantity: Number(item.quantity), item_type: item.item_type }))
-      .filter((item) => item.material_name && Number.isInteger(item.quantity) && item.quantity > 0);
     if (!name.trim()) { setError("Informe o nome da função."); return; }
     if (scenarioId && !scenarios.some((scenario) => scenario.id === scenarioId)) { setError("O cenário escolhido pertence a um anexo inativo. Selecione um cenário habilitado ou remova o vínculo."); return; }
-    const unavailableMaterial = atomicItems.find((item) => item.material_id && !materials.some((material) => material.id === item.material_id));
-    if (unavailableMaterial) { setError(`“${unavailableMaterial.material_name}” está vinculado a um anexo inativo. Remova o item ou selecione um material disponível.`); return; }
-    const inactiveMaterialName = atomicItems.find((item) => !item.material_id && allMaterials.some((material) => material.name.trim().toLocaleLowerCase("pt-BR") === item.material_name.toLocaleLowerCase("pt-BR")) && !materials.some((material) => material.name.trim().toLocaleLowerCase("pt-BR") === item.material_name.toLocaleLowerCase("pt-BR")));
-    if (inactiveMaterialName) { setError(`“${inactiveMaterialName.material_name}” existe apenas em um anexo inativo. Selecione outro material ou ajuste o vínculo contratual.`); return; }
-    if (!atomicItems.length || atomicItems.length !== items.length) { setError("Informe o material e uma quantidade maior que zero em todos os itens."); return; }
+    const unselectedMaterial = items.find((item) => !item.material_id || !materials.some((material) => material.id === item.material_id));
+    if (unselectedMaterial) { setError("Selecione um material cadastrado e disponível no catálogo em todos os itens."); return; }
+    if (items.some((item) => !Number.isInteger(Number(item.quantity)) || Number(item.quantity) <= 0)) { setError("Informe uma quantidade maior que zero em todos os itens."); return; }
+    const atomicItems = items.map((item) => ({ material_id: item.material_id, material_name: item.material_name.trim().toLocaleUpperCase("pt-BR"), quantity: Number(item.quantity), item_type: item.item_type }));
     if (new Set(atomicItems.map((item) => item.material_name.toLocaleLowerCase("pt-BR"))).size !== atomicItems.length) { setError("Não repita o mesmo material na lista."); return; }
     saveLockRef.current = true;
     setSaving(true);
@@ -139,20 +139,6 @@ export default function FunctionTemplatesPage() {
       const { data: profile, error: profileError } = await getCurrentOrganizationProfile(supabase, auth.user.id, auth.user.user_metadata?.full_name);
       if (profileError) { setError(friendlyError(profileError, "Não foi possível concluir a operação.")); return; }
       if (!profile?.organization_id) { setError("Não foi possível identificar a organização do usuário."); return; }
-      const materialByName = new Map(materials.map((material) => [material.name.trim().toLocaleLowerCase("pt-BR"), material.id]));
-      const missingCatalogItems = atomicItems.filter((item) => !materialByName.has(item.material_name.toLocaleLowerCase("pt-BR"))).map((item) => ({
-        organization_id: profile.organization_id, internal_code: null, name: item.material_name.toLocaleUpperCase("pt-BR"), type: item.item_type, unit: "un.",
-        minimum_stock: 0, status: "active",
-        notes: "Cadastro criado a partir de Lista por função. Conferir CA, marca, modelo, custos e estoque mínimo.",
-      }));
-      if (missingCatalogItems.length) {
-        const { error: materialError } = await supabase.from("materials").insert(missingCatalogItems);
-        if (materialError) { setError(friendlyError(materialError, "Não foi possível concluir a operação.")); return; }
-        const { data: refreshedMaterials, error: refreshError } = await supabase.from("materials").select("id,name,type,unit").eq("organization_id", profile.organization_id).eq("status", "active");
-        if (refreshError) { setError(friendlyError(refreshError, "Não foi possível atualizar a lista.")); return; }
-        refreshedMaterials?.forEach((material) => materialByName.set(material.name.trim().toLocaleLowerCase("pt-BR"), material.id));
-      }
-      atomicItems = atomicItems.map((item) => ({ ...item, material_id: item.material_id ?? materialByName.get(item.material_name.toLocaleLowerCase("pt-BR")) ?? null }));
       const { data: savedTemplateId, error: saveError } = await supabase.rpc("save_function_template", {
         p_template_id: editingId,
         p_name: name.trim(),
@@ -223,6 +209,6 @@ export default function FunctionTemplatesPage() {
     {success && <div className="feedback success-feedback" role="status"><Check size={17} /> {success}</div>}
     {error && !showForm && <FeedbackMessage onRetry={retryLoad}>{error}</FeedbackMessage>}
     {loading ? <div className="module-loading"><LoaderCircle className="spin" size={22} /> Carregando listas...</div> : <section className="function-template-layout"><div className="panel template-selector"><div className="panel-header"><div><h2>Funções cadastradas</h2><p>{templates.length} lista(s) disponíveis</p></div></div><div className="template-options">{templates.map((template) => <button type="button" key={template.id} className={template.id === selected?.id ? "selected" : ""} onClick={() => setSelectedId(template.id)}><span className="template-option-icon"><Boxes size={17} /></span><span><strong>{template.name}</strong><small>{template.function_template_items.length} materiais</small></span></button>)}</div>{!templates.length && <div className="empty-state"><ShieldCheck size={27} /><strong>Nenhuma função cadastrada</strong><span>Use “Nova função” para criar a primeira lista.</span></div>}</div>{selected && <section className="panel template-detail"><div className="panel-header"><div><p className="eyebrow">LISTA PRÉ-DEFINIDA</p><h2>{selected.name}</h2><p>{selected.function_template_items.length} itens · quantidades sugeridas</p></div><button type="button" className="action-button" onClick={openEdit}><Pencil size={14} /> Editar lista</button></div><div className="table-wrap"><table aria-label={`Materiais da lista ${selected.name}`}><thead><tr><th scope="col">MATERIAL</th><th scope="col">TIPO</th><th scope="col">QUANTIDADE</th></tr></thead><tbody>{selected.function_template_items.map((item) => <tr key={item.id ?? item.material_name}><td><strong>{item.material_name}</strong></td><td><span className={`type-badge ${item.item_type === "EPI" ? "epi" : item.item_type === "EPC" ? "epc" : "ferramental"}`}>{item.item_type === "FERRAMENTAL" ? "Ferramental" : item.item_type}</span></td><td><strong>{item.quantity}</strong> un.</td></tr>)}</tbody></table></div></section>}</section>}
-    {showForm && <div className="modal-backdrop"><section className="modal-card" role="dialog" aria-modal="true" aria-labelledby="function-template-dialog-title"><div className="modal-header"><div><p className="eyebrow">{editingId ? "ATUALIZAR LISTA" : "NOVA LISTA"}</p><h2 id="function-template-dialog-title">{editingId ? "Editar materiais da função" : "Cadastrar nova função"}</h2></div><button type="button" className="close-modal" onClick={() => setShowForm(false)} aria-label="Fechar"><X size={19} /></button></div><form className="material-form" onSubmit={save}><label>Função<input value={name} onChange={(event) => setName(event.target.value)} placeholder="Ex.: Eletricista de linha viva" required /></label><label>Cenário contratual (opcional)<select value={scenarioId} onChange={(event) => setScenarioId(event.target.value)}><option value="">Sem vínculo a cenário</option>{scenarios.map((scenario) => <option key={scenario.id} value={scenario.id}>{scenario.name} · {scenario.source_annex}</option>)}</select></label><div className="delivery-items-header"><div><h3>Materiais pré-definidos</h3><p>Selecione do catálogo ou informe um novo material para cadastrá-lo.</p></div><button className="secondary-button" type="button" onClick={() => setItems((current) => [...current, emptyItem()])}><Plus size={15} /> Adicionar material</button></div><div className="delivery-items">{items.map((item, index) => <div className="delivery-item-row" key={index}><span className="item-index">{index + 1}</span><label>Material<select value="" onChange={(event) => chooseMaterial(index, event.target.value)}><option value="">Selecionar do catálogo</option>{materials.map((material) => <option key={material.id} value={material.id}>{material.name} ({material.type})</option>)}</select><input value={item.material_name} onChange={(event) => updateItem(index, "material_name", event.target.value)} placeholder="Ou digite um novo material" required /></label><label>Tipo<select value={item.item_type} onChange={(event) => updateItem(index, "item_type", event.target.value)}><option value="EPI">EPI</option><option value="EPC">EPC</option><option value="FERRAMENTAL">Ferramental</option></select></label><label>Quantidade<input type="number" min="1" step="1" value={item.quantity} onChange={(event) => updateItem(index, "quantity", event.target.value)} required /></label>{items.length > 1 && <button type="button" className="remove-item" aria-label={`Remover material ${index + 1}`} onClick={() => setItems((current) => current.filter((_, itemIndex) => itemIndex !== index))}><Trash2 size={17} /></button>}</div>)}</div>{error && <p className="login-error">{error}</p>}<div className="modal-actions"><button className="secondary-button" type="button" onClick={() => setShowForm(false)}>Cancelar</button><button className="primary-button" disabled={saving}>{saving ? "Salvando..." : editingId ? "Salvar lista" : "Cadastrar função"}<Check size={16} /></button></div></form></section></div>}
+    {showForm && <div className="modal-backdrop"><section className="modal-card" role="dialog" aria-modal="true" aria-labelledby="function-template-dialog-title"><div className="modal-header"><div><p className="eyebrow">{editingId ? "ATUALIZAR LISTA" : "NOVA LISTA"}</p><h2 id="function-template-dialog-title">{editingId ? "Editar materiais da função" : "Cadastrar nova função"}</h2></div><button type="button" className="close-modal" onClick={() => setShowForm(false)} aria-label="Fechar"><X size={19} /></button></div><form className="material-form" onSubmit={save}><label>Função<input value={name} onChange={(event) => setName(event.target.value)} placeholder="Ex.: Eletricista de linha viva" required /></label><label>Cenário contratual (opcional)<select value={scenarioId} onChange={(event) => setScenarioId(event.target.value)}><option value="">Sem vínculo a cenário</option>{scenarios.map((scenario) => <option key={scenario.id} value={scenario.id}>{scenario.name} · {scenario.source_annex}</option>)}</select></label><div className="delivery-items-header"><div><h3>Materiais pré-definidos</h3><p>Digite para localizar e selecionar materiais ativos do catálogo.</p></div><button className="secondary-button" type="button" onClick={() => setItems((current) => [...current, emptyItem()])}><Plus size={15} /> Adicionar material</button></div><div className="delivery-items">{items.map((item, index) => <div className="delivery-item-row" key={index}><span className="item-index">{index + 1}</span><label className="material-picker">Material<div className="material-picker-control"><input id={`function-template-material-${index}`} role="combobox" aria-autocomplete="list" aria-expanded={materialSuggestionsOpen === index && Boolean(item.material_name)} aria-controls={`function-template-material-suggestions-${index}`} value={item.material_name} onChange={(event) => { updateItem(index, "material_name", event.target.value); setMaterialSuggestionsOpen(index); }} onFocus={() => setMaterialSuggestionsOpen(index)} onBlur={() => setMaterialSuggestionsOpen((current) => current === index ? null : current)} placeholder="Digite o nome do material cadastrado" required disabled={loading || saving} autoComplete="off" />{materialSuggestionsOpen === index && item.material_name && <div id={`function-template-material-suggestions-${index}`} className="employee-suggestions" role="listbox" aria-label="Materiais encontrados">{filteredMaterials(item.material_name).map((material) => <button type="button" role="option" aria-selected={material.id === item.material_id} key={material.id} onMouseDown={() => { chooseMaterial(index, material.id); setMaterialSuggestionsOpen(null); }}><strong>{material.name}</strong><small>{material.type}{material.contract_item_code ? ` · ${material.contract_item_code}` : ""}</small></button>)}{!filteredMaterials(item.material_name).length && <span role="status">Nenhum material encontrado no catálogo.</span>}</div>}</div></label><label>Tipo<select value={item.item_type} onChange={(event) => updateItem(index, "item_type", event.target.value)}><option value="EPI">EPI</option><option value="EPC">EPC</option><option value="FERRAMENTAL">Ferramental</option></select></label><label>Quantidade<input type="number" min="1" step="1" value={item.quantity} onChange={(event) => updateItem(index, "quantity", event.target.value)} required /></label>{items.length > 1 && <button type="button" className="remove-item" aria-label={`Remover material ${index + 1}`} onClick={() => setItems((current) => current.filter((_, itemIndex) => itemIndex !== index))}><Trash2 size={17} /></button>}</div>)}</div>{error && <p className="login-error">{error}</p>}<div className="modal-actions"><button className="secondary-button" type="button" onClick={() => setShowForm(false)}>Cancelar</button><button className="primary-button" disabled={saving}>{saving ? "Salvando..." : editingId ? "Salvar lista" : "Cadastrar função"}<Check size={16} /></button></div></form></section></div>}
   </main>;
 }
