@@ -5,42 +5,25 @@ import { Eye, EyeOff, LoaderCircle, Plus, Search, UserRound, X } from "lucide-re
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { FeedbackMessage } from "@/components/feedback-message";
+import { CreateOrganizationFunctionButton } from "@/components/create-organization-function-button";
 import { createClient } from "@/lib/supabase/client";
 import { getCurrentOrganizationProfile } from "@/lib/organization-context";
+import { employeeFunctionLabel, withSharedEmployeeFunctions, type EmployeeFunctionOption } from "@/lib/employee-functions";
 import { friendlyError } from "@/lib/ui-feedback";
 import { useCurrentUser } from "@/components/app-shell";
 import { emptyEmployeeHrPrivateData, EmployeeHrPrivateFields, type EmployeeHrPrivateData } from "@/components/employee-hr-private-fields";
 
 type Employee = { id: string; registration: string | null; full_name: string; cpf?: string; job_title: string | null; function_name: string | null; function_classification: string | null; department: string | null; unit: string | null; admission_date?: string | null; termination_date?: string | null; phone?: string | null; email?: string | null; status: "active" | "away" | "terminated"; notes?: string | null; shirt_size?: string | null; pants_size?: string | null; shoe_size?: string | null; helmet_size?: string | null; glove_size?: string | null };
 type EmployeeForm = { registration: string; full_name: string; cpf: string; cargo_funcao: string; function_classification: string; department: string; unit: string; admission_date: string; phone: string; email: string; status: "active" | "away" | "terminated"; notes: string };
-type FunctionTemplate = { id: string; name: string; contract_scenario: { source_annex: string } | { source_annex: string }[] | null };
+type FunctionTemplate = EmployeeFunctionOption;
 type OperationalBase = { id: string; name: string; is_active: boolean };
 type AnnexSetting = { annex_number: string; active: boolean };
 
 const emptyForm: EmployeeForm = { registration: "", full_name: "", cpf: "", cargo_funcao: "", function_classification: "", department: "", unit: "", admission_date: "", phone: "", email: "", status: "active", notes: "" };
 const statusLabels = { active: ["Ativo", "success"], away: ["Afastado", "warning"], terminated: ["Desligado", "danger"] } as const;
-const functionLabel = (value: string) => value.replace(/\s+(VI|V|IV|III|II|I)$/i, "");
+const functionLabel = employeeFunctionLabel;
 const classificationOptions = ["I", "II", "III", "IV", "V", "VI"];
-const sharedEmployeeFunctionNames = [
-  "Coordenador Operacional",
-  "Recursos Humanos",
-  "Departamento Pessoal",
-  "Técnico de medição",
-  "Supervisor de almoxarifado",
-  "Auxiliar de almoxarifado",
-  "Técnico de segurança do trabalho",
-];
 function normalizeSearch(value: string) { return value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim(); }
-function withSharedEmployeeFunctions(templates: FunctionTemplate[]) {
-  const sharedNames = new Set(sharedEmployeeFunctionNames.map(normalizeSearch));
-  const organizationFunctions = templates.filter((template) => !sharedNames.has(normalizeSearch(functionLabel(template.name))));
-  const sharedFunctions = sharedEmployeeFunctionNames.map((name, index) => ({
-    id: `shared-employee-function-${index + 1}`,
-    name,
-    contract_scenario: null,
-  }));
-  return [...organizationFunctions, ...sharedFunctions];
-}
 function annexNumber(value: string | null | undefined) { return value?.match(/\d{1,2}/)?.[0].padStart(2, "0") ?? null; }
 function isAnnexEnabled(sourceAnnex: string | null | undefined, enabledAnnexes: Set<string>) { const number = annexNumber(sourceAnnex); return !number || enabledAnnexes.has(number); }
 function templateAnnex(template: Pick<FunctionTemplate, "contract_scenario">) { const scenario = Array.isArray(template.contract_scenario) ? template.contract_scenario[0] : template.contract_scenario; return scenario?.source_annex; }
@@ -220,7 +203,7 @@ export default function EmployeesPage() {
   }
 
   return <main className="module-shell">
-    <header className="module-header"><div><p className="eyebrow">CADASTRO DE PESSOAS</p><h1>Funcionários</h1><p className="module-subtitle">{isReadOnlyEmployeeViewer ? "Selecione um funcionário para consultar materiais sob responsabilidade, fichas e medidas das suas bases." : "Mantenha os colaboradores organizados para registrar entregas e devoluções."}</p></div>{!isReadOnlyEmployeeViewer && <div className="header-actions">{canRevealSensitiveData && <button className="secondary-button" type="button" onClick={() => setShowSensitiveData((current) => !current)} aria-controls="employees-table" aria-pressed={showCpf}>{showCpf ? <EyeOff size={16} aria-hidden="true" /> : <Eye size={16} aria-hidden="true" />}{showCpf ? "Ocultar CPF" : "Exibir CPF"}</button>}<button className="primary-button" onClick={() => { setForm(emptyForm); setShowForm(true); setError(""); setSuccess(""); }}><Plus size={17} /> Novo funcionário</button></div>}</header>
+    <header className="module-header"><div><p className="eyebrow">CADASTRO DE PESSOAS</p><h1>Funcionários</h1><p className="module-subtitle">{isReadOnlyEmployeeViewer ? "Selecione um funcionário para consultar materiais sob responsabilidade, fichas e medidas das suas bases." : "Mantenha os colaboradores organizados para registrar entregas e devoluções."}</p></div>{!isReadOnlyEmployeeViewer && <div className="header-actions">{canRevealSensitiveData && <><button className="secondary-button" type="button" onClick={() => setShowSensitiveData((current) => !current)} aria-controls="employees-table" aria-pressed={showCpf}>{showCpf ? <EyeOff size={16} aria-hidden="true" /> : <Eye size={16} aria-hidden="true" />}{showCpf ? "Ocultar CPF" : "Exibir CPF"}</button><CreateOrganizationFunctionButton buttonLabel="Nova função" onCreated={(created) => { setFunctionTemplates((current) => withSharedEmployeeFunctions([...current, { ...created, contract_scenario: null }])); setSuccess(`Função “${created.name}” disponível nos campos desta organização.`); setError(""); }} /></>}<button className="primary-button" onClick={() => { setForm(emptyForm); setShowForm(true); setError(""); setSuccess(""); }}><Plus size={17} /> Novo funcionário</button></div>}</header>
     {success && <FeedbackMessage kind="success">{success}</FeedbackMessage>}{error && !showForm && <FeedbackMessage onRetry={() => void loadEmployees()}>{error}</FeedbackMessage>}
     <section className="module-toolbar"><div className="module-search"><Search size={17} /><input aria-label="Buscar funcionários" value={query} onChange={(event) => setQuery(event.target.value)} placeholder={isReadOnlyEmployeeViewer || !showCpf ? "Buscar por nome, matrícula ou setor" : "Buscar por nome, matrícula, CPF ou setor"} /></div><select aria-label="Filtrar funcionários por status" value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)}><option value="all">Todos os status</option><option value="active">Ativos</option><option value="away">Afastados</option><option value="terminated">Desligados</option></select></section>
     {!loading && <section className="module-summary"><div><strong>{employees.length}</strong><span>funcionários cadastrados</span></div><div><strong>{employees.filter((item) => item.status === "active").length}</strong><span>ativos</span></div><div><strong>{employees.filter((item) => item.status === "away").length}</strong><span>afastados</span></div><div><strong>{employees.filter((item) => item.status === "terminated").length}</strong><span>desligados</span></div></section>}

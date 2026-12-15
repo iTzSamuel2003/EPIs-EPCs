@@ -8,14 +8,15 @@ import { createClient } from "@/lib/supabase/client";
 import { friendlyError } from "@/lib/ui-feedback";
 import { FeedbackMessage } from "@/components/feedback-message";
 import { EmployeeNavigation } from "@/components/employee-navigation";
+import { withSharedEmployeeFunctions, employeeFunctionLabel, type EmployeeFunctionOption } from "@/lib/employee-functions";
 import { emptyEmployeeHrPrivateData, EmployeeHrPrivateFields, type EmployeeHrPrivateData } from "@/components/employee-hr-private-fields";
 
-type FunctionTemplate = { id: string; name: string; contract_scenario: { source_annex: string } | { source_annex: string }[] | null };
+type FunctionTemplate = EmployeeFunctionOption;
 type EmployeeForm = { registration: string; full_name: string; cpf: string; cargo_funcao: string; function_classification: string; department: string; unit: string; admission_date: string; termination_date: string; phone: string; email: string; status: "active" | "away" | "terminated"; notes: string } & EmployeeHrPrivateData;
 type AnnexSetting = { annex_number: string; active: boolean };
 const emptyForm: EmployeeForm = { registration: "", full_name: "", cpf: "", cargo_funcao: "", function_classification: "", department: "", unit: "", admission_date: "", termination_date: "", phone: "", email: "", status: "active", notes: "", ...emptyEmployeeHrPrivateData };
 const classificationOptions = ["I", "II", "III", "IV", "V", "VI"];
-const functionLabel = (value: string) => value.replace(/\s+(VI|V|IV|III|II|I)$/i, "");
+const functionLabel = employeeFunctionLabel;
 function annexNumber(value: string | null | undefined) { return value?.match(/\d{1,2}/)?.[0].padStart(2, "0") ?? null; }
 function isAnnexEnabled(sourceAnnex: string | null | undefined, enabledAnnexes: Set<string>) { const number = annexNumber(sourceAnnex); return !number || enabledAnnexes.has(number); }
 function templateAnnex(template: Pick<FunctionTemplate, "contract_scenario">) { const scenario = Array.isArray(template.contract_scenario) ? template.contract_scenario[0] : template.contract_scenario; return scenario?.source_annex; }
@@ -71,7 +72,7 @@ export default function EditEmployeePage() {
         const privateEmployee = privateData?.[0] ?? {};
         // A lista de funções é auxiliar; uma falha nela não bloqueia a edição.
         if (templateError || annexSettingsError) {
-          setFunctionTemplates([]);
+          setFunctionTemplates(withSharedEmployeeFunctions([]));
           setCurrentFunctionInactive(false);
           setError(friendlyError(templateError ?? annexSettingsError, "Não foi possível carregar as funções disponíveis."));
         } else {
@@ -80,7 +81,7 @@ export default function EditEmployeePage() {
           const currentFunction = employee.job_title || employee.function_name || "";
           const currentTemplate = templates.find((template) => template.name === currentFunction);
           setCurrentFunctionInactive(Boolean(currentTemplate && !isAnnexEnabled(templateAnnex(currentTemplate), enabledAnnexes)));
-          setFunctionTemplates(templates.filter((template) => isAnnexEnabled(templateAnnex(template), enabledAnnexes)));
+          setFunctionTemplates(withSharedEmployeeFunctions(templates.filter((template) => isAnnexEnabled(templateAnnex(template), enabledAnnexes))));
         }
         setForm({ ...emptyForm, registration: employee.registration ?? "", full_name: employee.full_name, cpf: employee.cpf, cargo_funcao: employee.job_title || employee.function_name || "", function_classification: employee.function_classification ?? "", department: employee.department ?? "", unit: employee.unit ?? "", admission_date: employee.admission_date ?? "", termination_date: employee.termination_date ?? "", phone: employee.phone ?? "", email: employee.email ?? "", status: employee.status, notes: employee.notes ?? "", birth_date: privateEmployee.birth_date ?? "", address: privateEmployee.address ?? "", pis: privateEmployee.pis ?? "", bank_name: privateEmployee.bank_name ?? "", bank_account: privateEmployee.bank_account ?? "", bank_branch: privateEmployee.bank_branch ?? "", marital_status: privateEmployee.marital_status ?? "", dependents: privateEmployee.dependents ?? "", emergency_contact_name: privateEmployee.emergency_contact_name ?? "", emergency_contact_phone: privateEmployee.emergency_contact_phone ?? "" });
       } catch (caught) {

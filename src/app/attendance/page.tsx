@@ -5,6 +5,7 @@ import { Banknote, CalendarDays, Check, Clock3, LoaderCircle, Plus, Save, Search
 import { EmployeeAutocomplete } from "@/components/employee-autocomplete";
 import { createClient } from "@/lib/supabase/client";
 import { getCurrentOrganizationProfile } from "@/lib/organization-context";
+import { SHARED_EMPLOYEE_FUNCTION_NAMES, normalizeEmployeeFunctionName } from "@/lib/employee-functions";
 
 type Employee = {
   id: string;
@@ -300,6 +301,7 @@ function resolveAttendanceRule(employee: Employee, rules: FunctionRule[], scopes
 export default function AttendancePage() {
   const [employees, setEmployees] = useState<Employee[]>([]);
   const [rules, setRules] = useState<FunctionRule[]>([]);
+  const [functionCatalogNames, setFunctionCatalogNames] = useState<string[]>([]);
   const [amountDrafts, setAmountDrafts] = useState<Record<string, string>>({});
   const [organizationId, setOrganizationId] = useState("");
   const [selectedEmployeeId, setSelectedEmployeeId] = useState("");
@@ -331,6 +333,15 @@ export default function AttendancePage() {
   const selectedRule = selectedEmployee ? findFunctionRule(rules, selectedFunctionName, scopeName) : null;
   const scopeOptions = useMemo(() => ["Geral", ...Array.from(new Map(rules.filter((rule) => ruleKey(rule.scope_name) !== "geral").map((rule) => [ruleKey(rule.scope_name), rule.scope_name])).values()).sort((a, b) => a.localeCompare(b, "pt-BR"))], [rules]);
   const functionRuleViews = useMemo(() => buildFunctionRuleViews(rules), [rules]);
+  const functionSuggestions = useMemo(() => {
+    const candidates = [
+      ...SHARED_EMPLOYEE_FUNCTION_NAMES,
+      ...functionCatalogNames,
+      ...employees.map((employee) => employee.function_name || employee.job_title || ""),
+      ...rules.map((rule) => rule.function_name),
+    ].map((name) => name.trim()).filter(Boolean);
+    return [...new Map(candidates.map((name) => [normalizeEmployeeFunctionName(name), name])).values()].sort((a, b) => a.localeCompare(b, "pt-BR"));
+  }, [employees, functionCatalogNames, rules]);
   const validPeriod = Boolean(periodStart && periodEnd && periodEnd >= periodStart && daysInPeriod(periodStart, periodEnd) <= 31);
   const periodSummary = useMemo(() => {
     const savedByEmployee = new Map(periodSummaryRecords.map((record) => [record.employee_id, record]));
@@ -467,9 +478,10 @@ export default function AttendancePage() {
         if (active) { setError("Não foi possível identificar a organização do usuário."); setLoading(false); }
         return;
       }
-      const [employeeResult, ruleResult] = await Promise.all([
+      const [employeeResult, ruleResult, functionCatalogResult] = await Promise.all([
         supabase.from("employees").select("id,registration,full_name,job_title,function_name,function_classification,department,unit,admission_date,termination_date,status").order("full_name"),
         supabase.from("attendance_function_rules").select("id,scope_name,function_name,source_note,receives_attendance,monthly_amount,active").order("scope_name").order("function_name"),
+        supabase.from("function_templates").select("name").eq("organization_id", profile.organization_id).order("name"),
       ]);
       if (!active) return;
       if (employeeResult.error || ruleResult.error) {
@@ -477,6 +489,7 @@ export default function AttendancePage() {
       } else {
         setOrganizationId(profile.organization_id);
         setEmployees((employeeResult.data ?? []) as Employee[]);
+        setFunctionCatalogNames(functionCatalogResult.error ? [] : (functionCatalogResult.data ?? []).map((item) => item.name));
         const loadedRules = (ruleResult.data ?? []) as FunctionRule[];
         setRules(loadedRules);
         setAmountDrafts(Object.fromEntries(loadedRules.map((rule) => [rule.id, toInputMoney(rule.monthly_amount)])));
@@ -844,7 +857,7 @@ export default function AttendancePage() {
       <div className="attendance-section-heading"><div><h2>Elegibilidade e valor por função</h2><p>As funções são sugeridas pelos cadastros de funcionários. Valores são apenas referências configuradas, sem lançamento automático em folha.</p></div></div>
       <form className="attendance-add-function" onSubmit={(event) => { event.preventDefault(); void addFunctionRule(); }}>
         <label><span>Centro / unidade</span><input value={newScopeName} onChange={(event) => setNewScopeName(event.target.value)} maxLength={150} placeholder="Ex.: C&M - Dourados" /></label>
-        <label><span>Função / grupo</span><input value={newFunctionName} onChange={(event) => setNewFunctionName(event.target.value)} maxLength={150} placeholder="Ex.: ELETRICISTA" /></label>
+        <label><span>Função / grupo</span><input list="attendance-function-options" value={newFunctionName} onChange={(event) => setNewFunctionName(event.target.value)} maxLength={150} placeholder="Ex.: ELETRICISTA" /><datalist id="attendance-function-options">{functionSuggestions.map((name) => <option key={normalizeEmployeeFunctionName(name)} value={name} />)}</datalist></label>
         <button type="submit" className="primary-button" disabled={addingFunction || !newFunctionName.trim() || !newScopeName.trim()}><Plus size={15} />{addingFunction ? "Adicionando..." : "Adicionar regra"}</button>
       </form>
       <div className="attendance-proposal-warning" role="note"><strong>Valores importados como propostas — ainda não aprovados pelo RH</strong><span>Os valores da planilha de setembro/2026 começam inativos e não entram na estimativa até a regra ser ativada e “Recebe assiduidade” ser confirmado. Em Dourados, há um valor divergente para ELETRICISTA (23 registros indicam R$ 210,00 e 1 indica R$ 472,50).</span></div>
