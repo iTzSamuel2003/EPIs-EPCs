@@ -21,7 +21,26 @@ const emptyForm: EmployeeForm = { registration: "", full_name: "", cpf: "", carg
 const statusLabels = { active: ["Ativo", "success"], away: ["Afastado", "warning"], terminated: ["Desligado", "danger"] } as const;
 const functionLabel = (value: string) => value.replace(/\s+(VI|V|IV|III|II|I)$/i, "");
 const classificationOptions = ["I", "II", "III", "IV", "V", "VI"];
+const sharedEmployeeFunctionNames = [
+  "Coordenador Operacional",
+  "Recursos Humanos",
+  "Departamento Pessoal",
+  "Técnico de medição",
+  "Supervisor de almoxarifado",
+  "Auxiliar de almoxarifado",
+  "Técnico de segurança do trabalho",
+];
 function normalizeSearch(value: string) { return value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim(); }
+function withSharedEmployeeFunctions(templates: FunctionTemplate[]) {
+  const sharedNames = new Set(sharedEmployeeFunctionNames.map(normalizeSearch));
+  const organizationFunctions = templates.filter((template) => !sharedNames.has(normalizeSearch(functionLabel(template.name))));
+  const sharedFunctions = sharedEmployeeFunctionNames.map((name, index) => ({
+    id: `shared-employee-function-${index + 1}`,
+    name,
+    contract_scenario: null,
+  }));
+  return [...organizationFunctions, ...sharedFunctions];
+}
 function annexNumber(value: string | null | undefined) { return value?.match(/\d{1,2}/)?.[0].padStart(2, "0") ?? null; }
 function isAnnexEnabled(sourceAnnex: string | null | undefined, enabledAnnexes: Set<string>) { const number = annexNumber(sourceAnnex); return !number || enabledAnnexes.has(number); }
 function templateAnnex(template: Pick<FunctionTemplate, "contract_scenario">) { const scenario = Array.isArray(template.contract_scenario) ? template.contract_scenario[0] : template.contract_scenario; return scenario?.source_annex; }
@@ -92,7 +111,7 @@ export default function EmployeesPage() {
       if (!mountedRef.current || requestId !== loadRequestRef.current) return;
       if (loadError || baseError) {
         setEmployees([]);
-        setFunctionTemplates([]);
+        setFunctionTemplates(withSharedEmployeeFunctions([]));
         setBases([]);
         setError(friendlyError(loadError ?? baseError, "Não foi possível carregar os dados."));
       }
@@ -100,11 +119,12 @@ export default function EmployeesPage() {
         setEmployees((data ?? []) as Employee[]);
         setBases((baseData ?? []) as OperationalBase[]);
         if (templateError || annexSettingsError) {
-          setFunctionTemplates([]);
+          setFunctionTemplates(withSharedEmployeeFunctions([]));
           setError(friendlyError(templateError ?? annexSettingsError, "Não foi possível carregar as funções disponíveis."));
         } else {
           const enabledAnnexes = new Set(((annexSettings ?? []) as AnnexSetting[]).filter((setting) => setting.active).map((setting) => setting.annex_number.trim().match(/\d{1,2}/)?.[0].padStart(2, "0") ?? ""));
-          setFunctionTemplates(((templateData ?? []) as FunctionTemplate[]).filter((template) => isAnnexEnabled(templateAnnex(template), enabledAnnexes)));
+          const activeTemplates = ((templateData ?? []) as FunctionTemplate[]).filter((template) => isAnnexEnabled(templateAnnex(template), enabledAnnexes));
+          setFunctionTemplates(withSharedEmployeeFunctions(activeTemplates));
         }
       }
     } catch (caught) {
