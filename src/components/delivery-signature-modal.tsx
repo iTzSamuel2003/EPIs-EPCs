@@ -13,7 +13,7 @@ type SignatureUnit = { unit_identifier: string; valid_until: string | null };
 type SignatureItem = { quantity: number; expected_replacement_at: string | null; material: { name: string; unit: string; internal_code: string | null } | null; material_units?: SignatureUnit[] };
 type DeliverySignatureModalProps = { deliveryId: string; employeeName: string; employeeCpf: string; employeeRegistration: string | null; deliveredAt: string; reason: string; items: SignatureItem[]; currentPath: string | null; onComplete: (path: string) => void };
 
-const reasons: Record<string, string> = { admission: "Admissão", periodic_change: "Troca periódica", damaged: "Equipamento danificado", lost: "Equipamento perdido", role_change: "Alteração de função", replacement: "Substituição", other: "Outro" };
+const reasons: Record<string, string> = { admission: "Admissão", periodic_change: "Troca periódica", damaged: "Equipamento danificado", lost: "Equipamento perdido", role_change: "Alteração de função", replacement: "Substituição", existing_employee_balance: "Regularização de material já em posse do colaborador", other: "Outro" };
 const date = (value: string | null) => value ? new Date(`${value}T00:00:00`).toLocaleDateString("pt-BR") : "—";
 const safeFileName = (value: string) => value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
 const digits = (value: string) => value.replace(/\D/g, "");

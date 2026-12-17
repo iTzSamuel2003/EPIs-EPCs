@@ -17,7 +17,7 @@ type Material = { id: string; name: string; internal_code: string; unit: string;
 type MaterialVariant = { id: string; material_id: string; name: string; size: string | null; active: boolean };
 type TestLot = { base_id: string; material_id: string; variant_id: string | null; lot_number: string; entry_date: string; available_quantity: number; expires_at: string | null; ca_number: string | null; ca_expires_at: string | null; test_number: string | null; test_performed_at: string | null; test_expires_at: string | null; test_report_number: string | null };
 type CaCertificate = { ca_number: string; valid_until: string | null; status: string | null };
-type DeliveryItem = { material_id: string; materialQuery: string; variant_id: string; quantity: string; expected_replacement_at: string; return_enabled: boolean; return_delivery_item_id: string; return_quantity: string; return_equipment_condition: string; return_destination: string; return_incident_type: string; return_incident_description: string; return_deduction_requested: boolean };
+type DeliveryItem = { material_id: string; materialQuery: string; variant_id: string; quantity: string; expected_replacement_at: string; ca_number: string; ca_expires_at: string; test_performed_at: string; test_expires_at: string; test_report_number: string; return_enabled: boolean; return_delivery_item_id: string; return_quantity: string; return_equipment_condition: string; return_destination: string; return_incident_type: string; return_incident_description: string; return_deduction_requested: boolean };
 type EmployeeHeldItem = { id: string; quantity: number; returned: number; pending_return: number; material_id: string; variant_id: string | null; material: { name: string; unit: string } | null; variant: { name: string; size: string | null } | null };
 type FunctionTemplate = { id: string; name: string; contract_scenario: { source_annex: string } | { source_annex: string }[] | null; items: Array<{ material_name: string; material_id: string | null; quantity: number }> };
 type AnnexSetting = { annex_number: string; active: boolean };
@@ -26,7 +26,7 @@ type DeliverySnapshot = DeliveryTermSnapshot;
 type PendingDelivery = { id: string; organization_id: string; employee_id: string; requested_by: string; delivered_at: string; reason: string; notes: string | null; request_items: Array<{ material_id: string; variant_id: string | null; quantity: number; expected_replacement_at: string | null }>; exchange_return_id: string | null; snapshot: DeliverySnapshot | null; status: "pending_signature" | "completed" | "cancelled"; cancellation_reason: "manual" | "expired" | null; stock_reserved: boolean; completed_delivery_id: string | null; created_at: string; employee: { full_name: string; registration: string | null } | null };
 type PendingSignatureLink = { pending_delivery_id: string; expires_at: string; used_at: string | null; revoked_at: string | null; created_at?: string };
 type PendingLink = { id: string; url: string; expires_at: string; snapshot: DeliverySnapshot };
-const newDeliveryItem = (): DeliveryItem => ({ material_id: "", materialQuery: "", variant_id: "", quantity: "1", expected_replacement_at: "", return_enabled: false, return_delivery_item_id: "", return_quantity: "1", return_equipment_condition: "good", return_destination: "stock", return_incident_type: "normal", return_incident_description: "", return_deduction_requested: false });
+const newDeliveryItem = (): DeliveryItem => ({ material_id: "", materialQuery: "", variant_id: "", quantity: "1", expected_replacement_at: "", ca_number: "", ca_expires_at: "", test_performed_at: "", test_expires_at: "", test_report_number: "", return_enabled: false, return_delivery_item_id: "", return_quantity: "1", return_equipment_condition: "good", return_destination: "stock", return_incident_type: "normal", return_incident_description: "", return_deduction_requested: false });
 function calculateReplacementDate(deliveredAt: string, intervalDays: number | null) { if (!deliveredAt || !intervalDays) return ""; const date = new Date(`${deliveredAt}T00:00:00`); date.setDate(date.getDate() + intervalDays); return localDateValue(date); }
 function localDateValue(date = new Date()) { return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`; }
 function signatureTimeRemaining(expiresAt: string, now: number) { const remaining = Date.parse(expiresAt) - now; if (!Number.isFinite(remaining) || remaining <= 0) return "prazo encerrado"; const minutes = Math.ceil(remaining / 60000); const days = Math.floor(minutes / 1440); const hours = Math.floor((minutes % 1440) / 60); const rest = minutes % 60; if (days) return `expira em ${days}d ${hours}h`; if (hours) return `expira em ${hours}h ${rest}min`; return `expira em ${rest}min`; }
@@ -339,9 +339,17 @@ export default function DeliveriesPage() {
   }
   const selectedTemplate = templates.find((template) => employeeFunction && template.items.length > 0 && functionKey(template.name) === functionKey(employeeFunction));
   function loadFunctionMaterials() { if (!selectedTemplate) return; const missing: string[] = []; const loaded = selectedTemplate.items.map((templateItem) => { const material = materials.find((candidate) => candidate.id === templateItem.material_id) ?? materials.find((candidate) => normalize(candidate.name) === normalize(templateItem.material_name)); if (!material) { missing.push(templateItem.material_name); return null; } return { ...newDeliveryItem(), material_id: material.id, materialQuery: material.name, quantity: String(templateItem.quantity), expected_replacement_at: calculateReplacementDate(deliveredAt, material.replacement_interval_days) }; }).filter((item): item is DeliveryItem => item !== null); setItems(loaded.length ? loaded : [newDeliveryItem()]); setError(missing.length ? `Alguns materiais da função não foram encontrados no catálogo: ${missing.join(", ")}.` : ""); }
-  function selectMaterial(index: number, material: Material) { setItems((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, material_id: material.id, materialQuery: material.name, variant_id: "", quantity: "1", expected_replacement_at: calculateReplacementDate(deliveredAt, material.replacement_interval_days), return_enabled: false, return_delivery_item_id: "", return_quantity: "1", return_equipment_condition: "good", return_destination: "stock", return_incident_type: "normal", return_incident_description: "", return_deduction_requested: false } : item)); setMaterialSuggestionsOpen(null); }
+  function selectMaterial(index: number, material: Material) { setItems((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, material_id: material.id, materialQuery: material.name, variant_id: "", quantity: "1", expected_replacement_at: calculateReplacementDate(deliveredAt, material.replacement_interval_days), ca_number: "", ca_expires_at: "", test_performed_at: "", test_expires_at: "", test_report_number: "", return_enabled: false, return_delivery_item_id: "", return_quantity: "1", return_equipment_condition: "good", return_destination: "stock", return_incident_type: "normal", return_incident_description: "", return_deduction_requested: false } : item)); setMaterialSuggestionsOpen(null); }
   function updateDeliveryDate(value: string) { setDeliveredAt(value); setItems((current) => current.map((item) => { const material = allMaterials.find((candidate) => candidate.id === item.material_id); return { ...item, expected_replacement_at: calculateReplacementDate(value, material?.replacement_interval_days ?? null) }; })); }
   function updateItem(index: number, field: keyof DeliveryItem, value: string) { setItems((current) => current.map((item, itemIndex) => { if (itemIndex !== index) return item; const next = { ...item, [field]: value }; if (field === "variant_id" && value && !existingAssignmentMode) { const variantStock = availableForVariant(item.material_id, value); next.quantity = variantStock > 0 ? String(Math.min(Math.max(Number(item.quantity) || 1, 1), variantStock)) : item.quantity; } return next; })); }
+  function updateExistingCaNumber(index: number, value: string) { setItems((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, ca_number: value, ca_expires_at: "" } : item)); }
+  async function lookupExistingCa(index: number) {
+    const caNumber = items[index]?.ca_number.trim();
+    if (!caNumber) return;
+    const { data, error: lookupError } = await createClient().from("ca_certificates").select("valid_until").eq("ca_number", caNumber).maybeSingle();
+    if (lookupError || !data?.valid_until) return;
+    setItems((current) => current.map((item, itemIndex) => itemIndex === index && item.ca_number.trim() === caNumber ? { ...item, ca_expires_at: data.valid_until } : item));
+  }
   function availableHeldQuantity(heldItemId: string, currentIndex: number) {
     const heldItem = employeeHeldItems.find((candidate) => candidate.id === heldItemId);
     if (!heldItem) return 0;
@@ -375,6 +383,22 @@ export default function DeliveriesPage() {
   const hasInvalidItems = !items.length || items.some((item) => !item.material_id || !Number.isInteger(Number(item.quantity)) || Number(item.quantity) <= 0);
   const selectedEmployee = employees.find((employee) => employee.id === employeeId);
   const hasMissingRequiredVariant = items.some((item) => variantsFor(item.material_id).length > 0 && !item.variant_id);
+  function hasInvalidComplianceForItem(item: DeliveryItem) {
+    const material = allMaterials.find((candidate) => candidate.id === item.material_id);
+    if (!material) return false;
+    const caNumber = item.ca_number.trim().toUpperCase();
+    const invalidCa = Boolean(material.ca_required && (!caNumber || ["PENDENTE", "N/A"].includes(caNumber) || !isValidDateValue(item.ca_expires_at)))
+      || Boolean(item.ca_expires_at && !isValidDateValue(item.ca_expires_at));
+    const invalidTest = Boolean(material.test_required && (
+      !isValidDateValue(item.test_performed_at)
+      || !isValidDateValue(item.test_expires_at)
+      || item.test_performed_at > deliveredAt
+      || item.test_expires_at < item.test_performed_at
+      || (material.report_required && !item.test_report_number.trim())
+    ));
+    return invalidCa || invalidTest;
+  }
+  const hasInvalidCompliance = existingAssignmentMode && items.some(hasInvalidComplianceForItem);
   async function generatePendingLink(pendingId: string) {
     setPendingBusyId(pendingId); setPendingLinkBusyId(pendingId); setPendingError(""); setPendingFeedback("");
     try {
@@ -510,6 +534,10 @@ export default function DeliveriesPage() {
       setError("Informe um material e uma quantidade inteira maior que zero em cada linha.");
       return;
     }
+    if (hasInvalidCompliance) {
+      setError("Preencha os dados de CA e de ensaio/laudo exigidos no cadastro de cada material.");
+      return;
+    }
     if (hasInsufficientStock) {
       setError("Não é possível confirmar: informe quantidades inteiras e suficientes para o saldo disponível.");
       return;
@@ -553,6 +581,13 @@ export default function DeliveriesPage() {
         variant_id: item.variant_id || null,
         quantity: Number(item.quantity),
         expected_replacement_at: item.expected_replacement_at || null,
+        ...(existingAssignmentMode ? {
+          ca_number: item.ca_number.trim() || null,
+          ca_expires_at: item.ca_expires_at || null,
+          test_performed_at: item.test_performed_at || null,
+          test_expires_at: item.test_expires_at || null,
+          test_report_number: item.test_report_number.trim() || null,
+        } : {}),
       }));
       const returnPayload = selectedReturnLines.map((item) => ({
         delivery_item_id: item.return_delivery_item_id,
@@ -566,7 +601,8 @@ export default function DeliveriesPage() {
       if (existingAssignmentMode) {
         const { data: deliveryId, error: registerError } = await supabase.rpc("register_existing_employee_materials", {
           p_employee_id: employeeId,
-          p_reason: reason,
+          // O RPC aceita os motivos de entrega existentes; record_source identifica esta regularização.
+          p_reason: "other",
           p_delivered_at: deliveredAt,
           p_items: deliveryPayload,
           p_notes: notes || null,
@@ -674,7 +710,9 @@ export default function DeliveriesPage() {
         <div className="form-grid three">
           <label className="employee-picker">Funcionário<div className="employee-picker-control"><input value={employeeQuery} onChange={(event) => { setEmployeeQuery(event.target.value); setEmployeeId(""); setEmployeeFunction(""); setEmployeeSuggestionsOpen(true); }} onFocus={() => { if (!employeeId) setEmployeeSuggestionsOpen(true); }} placeholder="Digite nome, matrícula ou setor" required disabled={loading} autoComplete="off" />{employeeSuggestionsOpen && employeeQuery && <div className="employee-suggestions">{filteredEmployees.map((employee) => <button type="button" key={employee.id} onMouseDown={() => selectEmployee(employee)}><strong>{employee.full_name}</strong><small>{employee.registration}{employee.department ? ` · ${employee.department}` : ""}{employee.unit ? ` · ${employee.unit}` : " · Sem base atribuída"}</small></button>)}{!filteredEmployees.length && <span>Nenhum funcionário encontrado.</span>}</div>}</div>{employeeId && <><small className="employee-function-info">Matrícula: {selectedEmployee?.registration || "Não informada"}</small><small className="employee-function-info">Função: {employeeFunction || "Não informada"}</small><small className="employee-function-info">Base: {selectedEmployee?.unit || "Sem base atribuída"}</small></>}</label>
           <label>Data da entrega<input type="date" value={deliveredAt} onChange={(event) => updateDeliveryDate(event.target.value)} required /></label>
-          <label>Motivo<select value={reason} onChange={(event) => setReason(event.target.value)}>{reasons.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
+          {existingAssignmentMode
+            ? <label>Motivo do lançamento<input value="Regularização de material já em posse do colaborador" readOnly aria-readonly="true" /></label>
+            : <label>Motivo<select value={reason} onChange={(event) => setReason(event.target.value)}>{reasons.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>}
         </div>
         <section className="delivery-exchange-panel existing-assignment-panel" aria-label="Tipo de lançamento de entrega">
           <label className="delivery-exchange-toggle"><input type="checkbox" checked={existingAssignmentMode} disabled={!employeeId || saving} onChange={(event) => { const enabled = event.target.checked; setExistingAssignmentMode(enabled); if (enabled) { setExchangeEnabled(false); setItems((current) => current.map((item) => ({ ...item, return_enabled: false, return_delivery_item_id: "" }))); } }} /><span><strong>Registrar material que já está com o colaborador</strong><small>Use para regularizar itens entregues antes do controle pelo sistema. O sistema aumenta o saldo total e a quantidade entregue, sem reduzir o disponível em estoque.</small></span></label>
@@ -706,7 +744,8 @@ export default function DeliveriesPage() {
           const heldMatches = exchangeEnabled ? matchingHeldItems(item, index) : [];
           const selectedHeldItem = employeeHeldItems.find((heldItem) => heldItem.id === item.return_delivery_item_id);
           const availableHeld = selectedHeldItem ? availableHeldQuantity(selectedHeldItem.id, index) : 0;
-          return <div className="delivery-item-row" key={`${index}-${item.material_id}`}>
+          return <div key={`${index}-${item.material_id}`} style={{ display: "grid", gap: 9 }}>
+            <div className="delivery-item-row">
             <span className="item-index">{index + 1}</span>
             <label className="material-picker">Material
               <div className="material-picker-control">
@@ -758,6 +797,23 @@ export default function DeliveriesPage() {
                   </>}
                 </div>}
               </>}
+            </section>}
+            </div>
+            {existingAssignmentMode && item.material_id && (selectedMaterial?.ca_required || selectedMaterial?.test_required) && <section className="entry-ca-fields existing-assignment-compliance" aria-label={`Dados de CA e ensaio de ${selectedMaterial.name}`}>
+              <div className="entry-ca-fields-intro"><strong>Dados de CA e ensaio</strong><span>Os campos aparecem conforme os requisitos cadastrados para este material. O identificador interno do ensaio é gerado pelo sistema.</span></div>
+              <div className="entry-ca-lot-card">
+                <strong>{selectedMaterial.name}</strong>
+                {selectedMaterial.ca_required && <div className="form-grid two">
+                  <label>Número do CA <em>obrigatório</em><input value={item.ca_number} onChange={(event) => updateExistingCaNumber(index, event.target.value)} onBlur={() => void lookupExistingCa(index)} placeholder="Digite o número do CA" required /></label>
+                  <label>Validade oficial do CA <em>obrigatória</em><input type="date" value={item.ca_expires_at} onChange={(event) => updateItem(index, "ca_expires_at", event.target.value)} required /></label>
+                </div>}
+                {selectedMaterial.test_required && <div className="form-grid three">
+                  <label>Data do ensaio <em>obrigatória</em><input type="date" value={item.test_performed_at} onChange={(event) => updateItem(index, "test_performed_at", event.target.value)} required /></label>
+                  <label>Validade do ensaio <em>obrigatória</em><input type="date" value={item.test_expires_at} onChange={(event) => updateItem(index, "test_expires_at", event.target.value)} required /></label>
+                  <label>Número do laudo/ensaio {selectedMaterial.report_required ? <em>obrigatório</em> : <em>opcional</em>}<input value={item.test_report_number} onChange={(event) => updateItem(index, "test_report_number", event.target.value)} placeholder="Referência do documento" required={selectedMaterial.report_required} /></label>
+                </div>}
+              </div>
+              {hasInvalidComplianceForItem(item) && <small className="stock-availability stock-availability-danger">Preencha os campos obrigatórios e confira as datas antes de registrar.</small>}
             </section>}
           </div>;
         })}</div>

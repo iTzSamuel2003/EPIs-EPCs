@@ -9,6 +9,7 @@ import { FeedbackMessage } from "@/components/feedback-message";
 import { TermCopyLinkButton } from "@/components/term-copy-link-button";
 import { TermDocumentActions } from "@/components/term-document-actions";
 import type { DeliveryTermSnapshot } from "@/components/delivery-term-print-sheet";
+import { getDeliveryReasonLabel } from "@/lib/delivery-reasons";
 
 type DeliveryUnit = {
   unit_identifier: string;
@@ -63,16 +64,6 @@ type Organization = {
   phone: string | null;
 };
 
-const reasons: Record<string, string> = {
-  admission: "Admissão",
-  periodic_change: "Troca periódica",
-  damaged: "Equipamento danificado",
-  lost: "Equipamento perdido",
-  role_change: "Alteração de função",
-  replacement: "Substituição",
-  other: "Outro",
-};
-
 function date(value: string) {
   const parsed = new Date(`${value.slice(0, 10)}T12:00:00`);
   return Number.isNaN(parsed.getTime()) ? "—" : parsed.toLocaleDateString("pt-BR");
@@ -98,6 +89,7 @@ function buildPrintSnapshot(delivery: Delivery, organization: Organization | nul
     employee_termination_date: delivery.employee?.status === "terminated" ? delivery.employee.termination_date : null,
     date: delivery.delivered_at,
     reason: delivery.reason,
+    record_source: delivery.record_source,
     notes: delivery.notes,
     items: delivery.delivery_items.map((item) => {
       const caUnit = item.material_units.find((unit) => unit.ca_number);
@@ -232,7 +224,7 @@ export function RecentDeliveries({ onPrintTerm }: { onPrintTerm: (snapshot: Deli
                 <div className="recent-delivery-icon"><UserRound size={17} aria-hidden="true" /></div>
                 <div className="recent-delivery-main">
                   <strong>{employeeName}</strong>
-                  <small>{delivery.employee?.registration ? `Matrícula ${delivery.employee.registration} · ` : ""}{date(delivery.delivered_at)} · {reasons[delivery.reason] || delivery.reason} · {baseNames[delivery.base_id] || "Base não identificada"}{delivery.record_source === "existing_employee_balance" ? " · Saldo inicial regularizado" : ""}</small>
+                  <small>{delivery.employee?.registration ? `Matrícula ${delivery.employee.registration} · ` : ""}{date(delivery.delivered_at)} · {getDeliveryReasonLabel(delivery.reason, delivery.record_source)} · {baseNames[delivery.base_id] || "Base não identificada"}</small>
                   <div className="recent-delivery-materials" aria-label="Materiais entregues">
                     {delivery.delivery_items.map((item, index) => (
                       <span key={`${delivery.id}-${index}`}>

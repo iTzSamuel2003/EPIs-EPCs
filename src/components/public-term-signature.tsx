@@ -4,6 +4,7 @@ import { FormEvent, PointerEvent, useEffect, useRef, useState } from "react";
 import type { CSSProperties } from "react";
 import { Check, Eraser, LoaderCircle, ShieldCheck, X } from "lucide-react";
 import { resolveOrganizationFichaPalette } from "@/lib/organization-ficha-palette.mjs";
+import { getDeliveryReasonLabel } from "@/lib/delivery-reasons";
 
 type SnapshotItem = {
   material: string;
@@ -48,6 +49,7 @@ type Snapshot = {
   employee_termination_date?: string | null;
   date: string;
   reason: string | null;
+  record_source?: string | null;
   notes?: string | null;
   approved_amount?: number;
   recipient_name?: string;
@@ -280,7 +282,7 @@ export function PublicTermSignature({ token }: { token: string }) {
                   {snapshot.employee_admission_date && <div><small>Admissão</small><strong>{formatDate(snapshot.employee_admission_date)}</strong></div>}
                   {snapshot.employee_termination_date && <div><small>Desligamento</small><strong>{formatDate(snapshot.employee_termination_date)}</strong></div>}
                   <div><small>{isDelivery ? "Data da entrega" : isDeduction || isWitness ? "Data da ocorrência" : "Data da devolução"}</small><strong>{formatDate(snapshot.date)}</strong></div>
-                  {!isWitness && snapshot.reason ? <div><small>Motivo</small><strong>{reasonLabels[snapshot.reason] || snapshot.reason}</strong></div> : null}
+                  {!isWitness && snapshot.reason ? <div><small>Motivo</small><strong>{isDelivery ? getDeliveryReasonLabel(snapshot.reason, snapshot.record_source) : reasonLabels[snapshot.reason] || snapshot.reason}</strong></div> : null}
                   {isWitness && snapshot.outcome && <div><small>Resultado registrado</small><strong>{snapshot.outcome === "employee_refused" ? "Recusa expressa" : snapshot.outcome === "employee_absent" ? "Colaborador ausente" : "Apresentação não concluída"}</strong></div>}
                   {isWitness && snapshot.presentation_channel && <div><small>Como foi apresentado</small><strong>{snapshot.presentation_channel === "digital_link" ? "Link individual" : snapshot.presentation_channel === "printed_term" ? "Termo impresso" : "Presencialmente"}</strong></div>}
                   {isWitness && snapshot.event_recorded_at && <div><small>Registro realizado em</small><strong>{formatDateTime(snapshot.event_recorded_at)}</strong></div>}

@@ -8,9 +8,10 @@ import { EmployeeNavigation } from "@/components/employee-navigation";
 import { createClient } from "@/lib/supabase/client";
 import { friendlyError } from "@/lib/ui-feedback";
 import { FeedbackMessage } from "@/components/feedback-message";
+import { getDeliveryReasonLabel } from "@/lib/delivery-reasons";
 
 type Employee = { id: string; full_name: string; registration: string | null; job_title: string | null; function_name: string | null; function_classification: string | null; department: string | null };
-type Delivery = { id: string; delivered_at: string; reason: string; notes: string | null; responsible_id: string };
+type Delivery = { id: string; delivered_at: string; reason: string; record_source: string | null; notes: string | null; responsible_id: string };
 type DeliveryItem = { id: string; delivery_id: string; quantity: number; material: { name: string; internal_code: string | null; unit: string } | null; lot: { lot_number: string } | null };
 type ReturnRecord = { id: string; returned_at: string; reason: string | null; notes: string | null; responsible_id: string };
 type ReturnItem = { return_id: string; delivery_item_id: string; quantity: number; equipment_condition: string; destination: string };
@@ -18,7 +19,6 @@ type Accountability = { return_id: string; incident_type: string; incident_descr
 type Profile = { id: string; full_name: string };
 type HistoryEvent = { id: string; date: string; kind: "delivery" | "return"; material: string; code: string; unit: string; quantity: number; lot: string; reason: string; notes: string; responsible: string; condition?: string; destination?: string; accountability?: Accountability };
 
-const deliveryReasons: Record<string, string> = { admission: "Admissão", periodic_change: "Troca periódica", damaged: "Equipamento danificado", lost: "Equipamento perdido", role_change: "Alteração de função", replacement: "Substituição", other: "Outro" };
 const returnReasons: Record<string, string> = { replacement: "Substituição", termination: "Desligamento", role_change: "Alteração de função", damaged: "Equipamento danificado", voluntary: "Devolução voluntária", other: "Outro" };
 const incidentLabels: Record<string, string> = { normal: "Normal", misuse: "Mau uso", loss: "Extravio", theft: "Furto", damage: "Dano", other: "Outro" };
 const conditionLabels: Record<string, string> = { good: "Bom", used: "Usado", damaged: "Danificado", unusable: "Inutilizado" };
@@ -59,7 +59,7 @@ export default function EmployeeHistoryPage() {
       if (cancelled) return;
       if (employeeError || !employeeData) { setError(friendlyError(employeeError, "Funcionário não encontrado.")); setLoading(false); return; }
       const [{ data: deliveries, error: deliveriesError }, { data: returns, error: returnsError }, { data: profileData }] = await Promise.all([
-        supabase.from("deliveries").select("id,delivered_at,reason,notes,responsible_id").eq("employee_id", id).order("delivered_at", { ascending: false }),
+        supabase.from("deliveries").select("id,delivered_at,reason,record_source,notes,responsible_id").eq("employee_id", id).order("delivered_at", { ascending: false }),
         supabase.from("returns").select("id,returned_at,reason,notes,responsible_id").eq("employee_id", id).order("returned_at", { ascending: false }),
         supabase.from("profiles").select("id,full_name"),
       ]);
@@ -83,7 +83,7 @@ export default function EmployeeHistoryPage() {
       const itemById = new Map(itemRows.map((item) => [item.id, item]));
       const accountabilityByReturn = new Map(((accountabilityData ?? []) as Accountability[]).map((item) => [item.return_id, item]));
       const profileById = new Map(((profileData ?? []) as Profile[]).map((item) => [item.id, item.full_name]));
-      const deliveryEvents = itemRows.flatMap((item): HistoryEvent[] => { const delivery = deliveryById.get(item.delivery_id); if (!delivery) return []; return [{ id: `delivery-${item.id}`, date: delivery.delivered_at, kind: "delivery", material: item.material?.name ?? "Material", code: item.material?.internal_code ?? "", unit: item.material?.unit ?? "un.", quantity: item.quantity, lot: item.lot?.lot_number ?? "—", reason: deliveryReasons[delivery.reason] ?? delivery.reason, notes: delivery.notes ?? "", responsible: profileById.get(delivery.responsible_id) ?? "Usuário do sistema" }]; });
+      const deliveryEvents = itemRows.flatMap((item): HistoryEvent[] => { const delivery = deliveryById.get(item.delivery_id); if (!delivery) return []; return [{ id: `delivery-${item.id}`, date: delivery.delivered_at, kind: "delivery", material: item.material?.name ?? "Material", code: item.material?.internal_code ?? "", unit: item.material?.unit ?? "un.", quantity: item.quantity, lot: item.lot?.lot_number ?? "—", reason: getDeliveryReasonLabel(delivery.reason, delivery.record_source), notes: delivery.notes ?? "", responsible: profileById.get(delivery.responsible_id) ?? "Usuário do sistema" }]; });
       const returnEvents = returnItemRows.flatMap((item): HistoryEvent[] => { const returned = returnById.get(item.return_id); if (!returned) return []; const delivered = itemById.get(item.delivery_item_id); const accountability = accountabilityByReturn.get(item.return_id); return [{ id: `return-${item.return_id}-${item.delivery_item_id}`, date: returned.returned_at, kind: "return", material: delivered?.material?.name ?? "Material", code: delivered?.material?.internal_code ?? "", unit: delivered?.material?.unit ?? "un.", quantity: -item.quantity, lot: delivered?.lot?.lot_number ?? "—", reason: returned.reason ? returnReasons[returned.reason] ?? returned.reason : "Devolução", notes: returned.notes ?? "", responsible: profileById.get(returned.responsible_id) ?? "Usuário do sistema", condition: conditionLabels[item.equipment_condition] ?? item.equipment_condition, destination: destinationLabels[item.destination] ?? item.destination, accountability }]; });
       setEmployee(employeeData as Employee); setEvents([...deliveryEvents, ...returnEvents].sort((a, b) => b.date.localeCompare(a.date))); setLoading(false);
     }

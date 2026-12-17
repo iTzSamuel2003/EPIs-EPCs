@@ -7,14 +7,14 @@ import { createClient } from "@/lib/supabase/client";
 import { useCurrentUser } from "@/components/app-shell";
 import { friendlyError } from "@/lib/ui-feedback";
 import { FeedbackMessage } from "@/components/feedback-message";
+import { getDeliveryReasonLabel } from "@/lib/delivery-reasons";
 
 type Material = { id: string; name: string; internal_code: string; type: string; minimum_stock: number; unit: string };
 type Lot = { id: string; material_id: string; available_quantity: number; received_quantity: number; unit_cost: number; expires_at: string | null; material: Material | null };
-type Delivery = { id: string; delivered_at: string; reason: string; employee: { full_name: string; registration: string | null } | null; delivery_items: Array<{ quantity: number; material: { name: string; unit: string } | null }> };
+type Delivery = { id: string; delivered_at: string; reason: string; record_source: string | null; employee: { full_name: string; registration: string | null } | null; delivery_items: Array<{ quantity: number; material: { name: string; unit: string } | null }> };
 type EmployeeMilestone = { employee_id: string; employee_name: string; milestone_type: "birthday" | "service_anniversary"; milestone_date: string; years_of_service: number | null; days_until: number };
 type StockRow = { material: Material; quantity: number; value: number; receivedQuantity: number; receivedValue: number };
 
-const reasons: Record<string, string> = { admission: "Admissão", periodic_change: "Troca periódica", damaged: "Dano", lost: "Extravio", role_change: "Alteração de função", replacement: "Substituição", other: "Outro" };
 function money(value: number) { return `R$ ${value.toFixed(2).replace(".", ",")}`; }
 function date(value: string) { const parsed = value.length === 10 ? new Date(`${value}T00:00:00`) : new Date(value); return parsed.toLocaleDateString("pt-BR"); }
 
@@ -44,7 +44,7 @@ export default function Home() {
           supabase.from("materials").select("id,name,internal_code,type,minimum_stock,unit").eq("status", "active"),
           supabase.from("material_lots").select("id,material_id,available_quantity,received_quantity,unit_cost,expires_at,material:materials(id,name,internal_code,type,minimum_stock,unit)"),
           supabase.from("employees").select("id", { count: "exact", head: true }).eq("status", "active"),
-          supabase.from("deliveries").select("id,delivered_at,reason,employee:employees(full_name,registration),delivery_items(quantity,material:materials(name,unit))").order("delivered_at", { ascending: false }).order("created_at", { ascending: false }).limit(5),
+          supabase.from("deliveries").select("id,delivered_at,reason,record_source,employee:employees(full_name,registration),delivery_items(quantity,material:materials(name,unit))").order("delivered_at", { ascending: false }).order("created_at", { ascending: false }).limit(5),
           supabase.from("organizations").select("validity_alert_days").single(),
         ]);
         if (!active) return;
@@ -133,7 +133,7 @@ export default function Home() {
         <div className="table-wrap">
           <table>
             <thead><tr><th>FUNCIONÁRIO</th><th>MATRÍCULA</th><th>MATERIAIS</th><th>DATA</th><th>MOTIVO</th><th>STATUS</th></tr></thead>
-            <tbody>{deliveries.map((delivery) => <tr key={delivery.id}><td>{delivery.employee?.full_name || "Funcionário não informado"}</td><td>{delivery.employee?.registration || "—"}</td><td><div className="dashboard-delivery-materials">{delivery.delivery_items?.length ? delivery.delivery_items.map((item, index) => <span key={`${delivery.id}-${index}`}>{item.quantity}x {item.material?.name || "Material"}</span>) : "—"}</div></td><td>{date(delivery.delivered_at)}</td><td>{reasons[delivery.reason] || delivery.reason}</td><td><span className="status-pill delivered">Registrada</span></td></tr>)}</tbody>
+            <tbody>{deliveries.map((delivery) => <tr key={delivery.id}><td>{delivery.employee?.full_name || "Funcionário não informado"}</td><td>{delivery.employee?.registration || "—"}</td><td><div className="dashboard-delivery-materials">{delivery.delivery_items?.length ? delivery.delivery_items.map((item, index) => <span key={`${delivery.id}-${index}`}>{item.quantity}x {item.material?.name || "Material"}</span>) : "—"}</div></td><td>{date(delivery.delivered_at)}</td><td>{getDeliveryReasonLabel(delivery.reason, delivery.record_source)}</td><td><span className="status-pill delivered">Registrada</span></td></tr>)}</tbody>
           </table>
           {!deliveries.length && <div className="empty-state"><ClipboardList size={27} /><strong>Nenhuma entrega registrada</strong><span>As próximas entregas aparecerão aqui.</span></div>}
         </div>

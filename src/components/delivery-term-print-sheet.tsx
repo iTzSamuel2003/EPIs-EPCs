@@ -1,6 +1,7 @@
 import Image from "next/image";
 import type { CSSProperties } from "react";
 import { resolveOrganizationFichaPalette } from "@/lib/organization-ficha-palette.mjs";
+import { getDeliveryReasonLabel } from "@/lib/delivery-reasons";
 
 export type DeliveryTermSnapshot = {
   type: "delivery";
@@ -32,6 +33,7 @@ export type DeliveryTermSnapshot = {
   employee_termination_date?: string | null;
   date: string;
   reason: string;
+  record_source?: string | null;
   notes: string | null;
   items: Array<{
     material: string;
@@ -117,7 +119,7 @@ export function DeliveryTermPrintSheet({ snapshot }: { snapshot: DeliveryTermSna
         {snapshot.employee_function && <div><small>CARGO / FUNÇÃO</small><strong>{snapshot.employee_function}</strong></div>}
         {snapshot.employee_department && <div><small>SETOR</small><strong>{snapshot.employee_department}</strong></div>}
         <div><small>DATA DA ENTREGA</small><strong>{date(snapshot.date)}</strong></div>
-        <div><small>MOTIVO</small><strong>{reasons[snapshot.reason] || snapshot.reason}</strong></div>
+        <div><small>MOTIVO</small><strong>{getDeliveryReasonLabel(snapshot.reason, snapshot.record_source)}</strong></div>
         {snapshot.responsible_name && <div className="pending-print-meta-wide"><small>RESPONSÁVEL PELO CONTROLE</small><strong>{snapshot.responsible_name}</strong></div>}
       </div>
 
