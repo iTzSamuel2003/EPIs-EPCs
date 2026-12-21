@@ -57,11 +57,11 @@ const STANDARD_UNITS = [
   { value: "m", label: "Metro (m)" },
 ];
 
-const SIZE_VARIATION_OPTIONS = ["P", "M", "G", "GG", "XGG"];
+const SIZE_VARIATION_OPTIONS = ["P", "M", "G", "GG", "EXG", "XGG"];
 const NUMBER_VARIATION_OPTIONS = ["36", "37", "38", "39", "40", "41", "42"];
 const VARIATION_TYPE_LABELS: Record<VariationType, string> = {
   none: "N/A — não se aplica",
-  size: "Tamanho — P, M, G, GG, XGG",
+  size: "Tamanho — P, M, G, GG, EXG, XGG",
   number: "Numeração",
   custom: "Personalizada",
 };

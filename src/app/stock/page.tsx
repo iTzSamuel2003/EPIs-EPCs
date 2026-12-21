@@ -145,8 +145,9 @@ export default function StockPage() {
         const totalQuantity = Math.max(Number(lot.available_quantity), Number(lot.received_quantity) - (inTransitByLot[lot.id] ?? 0));
         const availableQuantity = Number(lot.available_quantity);
         const unitCost = Number(lot.unit_cost ?? 0);
-        const costQuantity = lot.source_type === "existing_employee_balance" ? 0 : totalQuantity;
-        const valuedAvailableQuantity = lot.source_type === "existing_employee_balance" ? 0 : availableQuantity;
+        const hasConfiguredCost = lot.source_type !== "existing_employee_balance" && unitCost > 0;
+        const costQuantity = hasConfiguredCost ? totalQuantity : 0;
+        const valuedAvailableQuantity = hasConfiguredCost ? availableQuantity : 0;
         result[lot.material_id] = {
           totalQuantity: (result[lot.material_id]?.totalQuantity ?? 0) + totalQuantity,
           availableQuantity: (result[lot.material_id]?.availableQuantity ?? 0) + availableQuantity,
