@@ -1019,7 +1019,7 @@ export default function EntriesPage() {
             const material = materials.find(
               (candidate) => candidate.id === item.material_id,
             );
-            return material?.type === "EPI" || material?.ca_required;
+            return material?.ca_required;
           }) && (
             <section className="entry-ca-fields">
               <div className="entry-ca-fields-intro">
@@ -1040,8 +1040,7 @@ export default function EntriesPage() {
                   const certificateState = certificate
                     ? certificateSituation(certificate)
                     : null;
-                  return (selectedMaterial?.type === "EPI" ||
-                    selectedMaterial?.ca_required) ? (
+                  return selectedMaterial?.ca_required ? (
                     <div className="entry-ca-lot-card" key={index}>
                       <strong>
                         {index + 1}. {selectedMaterial.name}
